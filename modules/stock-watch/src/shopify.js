@@ -159,7 +159,7 @@ function waitingOf(v) {
   return any && c > 0 && a < 0 ? Math.min(c, -a) : 0;
 }
 function diffStock(variants, lastQty, t) {
-  const rows = []; const next = {}; const catalog = {}; const excluded = { notActive: 0, untracked: 0 }, policy = {}, avail = {}; let manyLocations = 0;   // 4.9.0: avail = { variantId: page closed } (src/availability.js)   // 4.8.0: policy = { variantId: keeps selling at 0 } where Shopify said (src/policy.js)   // counted for the run history (SW-030)
+  const rows = []; const next = {}; const catalog = {}; const excluded = { notActive: 0, untracked: 0 }, policy = {}, avail = {}; let manyLocations = 0; const sellable = {};   // 4.9.0: avail = { variantId: page closed } (src/availability.js)   // 4.8.0: policy = { variantId: keeps selling at 0 } where Shopify said (src/policy.js)   // counted for the run history (SW-030)
   for (const v of variants) {
     const id = vid(v.id); const now = Number(v.inventoryQuantity);
     if (!id) continue;
@@ -179,6 +179,7 @@ function diffStock(variants, lastQty, t) {
     };
     if (v.inventoryPolicy === 'CONTINUE' || v.inventoryPolicy === 'DENY') policy[id] = v.inventoryPolicy === 'CONTINUE';
     const closed = availability.closedOf(v); if (closed !== undefined) avail[id] = closed;
+    if (typeof v.availableForSale === 'boolean') sellable[id] = v.availableForSale;   // 4.10.0: Shopify's own "can be bought" (stock alerts)
     const w = waitingOf(v), cut = !!(v.inventoryItem && v.inventoryItem.inventoryLevels && v.inventoryItem.inventoryLevels.pageInfo && v.inventoryItem.inventoryLevels.pageInfo.hasNextPage);
     if (w > 0) catalog[id].waiting = w;
     if (cut) { catalog[id].moreLocations = true; manyLocations++; }   // more than LEVELS locations: pieces waiting is at least this (said on screen, logged)
@@ -189,7 +190,7 @@ function diffStock(variants, lastQty, t) {
     if (before === now) continue;
     rows.push({ t, variantId: id, sku: v.sku || '', product: v.product?.title || '', variant, before, now, price: Number(v.price) || 0, ...(v.product?.productType ? { type: v.product.productType } : {}), ...(v.product?.vendor ? { vendor: v.product.vendor } : {}), ...(cost ? { cost } : {}) });
   }
-  return { rows, lastQty: next, catalog, excluded, policy, avail, manyLocations };
+  return { rows, lastQty: next, catalog, excluded, policy, avail, manyLocations, sellable };
 }
 
 /** 1.4.0 (LOGIC §19): what the catalog keeps to show and link a product. image = Shopify CDN URL (https://cdn.shopify.com

@@ -99,7 +99,8 @@ function scoreOf(F, yb, first, bestAt) {
  */
 const GAP = 0.02;
 function gateInOf(F, y, gm, first, locked, onList) {
-  const months = gm.map((m) => { const gap = m.shop > 0 ? m.rows / m.shop - 1 : null; return { key: m.key, shop: Math.round(m.shop), rows: Math.round(m.rows), gap: gap == null ? null : r4(gap), closed: m.over,
+  const byAll = new Map(); for (const sl of Object.values((y.sales && y.sales.by) || {})) for (const [k, x] of Object.entries(sl)) { const mk = k.slice(0, 7); byAll.set(mk, (byAll.get(mk) || 0) + (Number(x[1]) || 0)); }   // 4.10.0: every row with a variant ID
+  const months = gm.map((m) => { const gap = m.shop > 0 ? m.rows / m.shop - 1 : null, noId = m.shop > 0 ? Math.max(0, 1 - (byAll.get(m.key) || 0) / m.shop) : null; return { key: m.key, shop: Math.round(m.shop), rows: Math.round(m.rows), gap: gap == null ? null : r4(gap), noId: noId == null ? null : r4(noId), closed: m.over,
     measured: locked && Object.hasOwn(locked, m.key) ? !!locked[m.key] : !!(m.over && gap != null && Math.abs(gap) <= GAP) }; });
   const meas = new Set(months.filter((m) => m.measured).map((m) => m.key)), at = new Map(gm.map((m) => [m.key, m]));
   const tot = { best: 0, other: 0 }, ok = { best: 0, other: 0 };
@@ -110,6 +111,23 @@ function gateInOf(F, y, gm, first, locked, onList) {
   const monthOf = (i) => F.keys[Math.min(i, F.n - 1)].slice(0, 7);
   const score = M.scorecard(F, F.bestAt, (a, b) => meas.has(monthOf(a)) && meas.has(monthOf(b)));
   return { days: F.n, months, seen: { best: tot.best > 0 ? r4(ok.best / tot.best) : null, other: tot.other > 0 ? r4(ok.other / tot.other) : null }, score };
+}
+
+/**
+ * 4.10.0 (LOGIC §37): the stock-outs as closures of the page, for the drawer only. Two of the engine's stock-outs are one closure when
+ * every day between them ended with the count at 0 or below (a sale on a closed day, then closed again: the page never reopened).
+ * → [{ from, to, days (the engine's empty days, added), starts: [the engine stock-outs' first days], open }]. The money is not touched.
+ */
+function closuresOf(F, r, gaps) {
+  const out = [];
+  for (const g of gaps) {
+    const last = out[out.length - 1];
+    let joined = false;
+    if (last) { joined = true; for (let i = last.b + 1; i < g.a; i++) if (!(r.level[i] <= 0) || r.st[i] === -1) { joined = false; break; } }
+    if (joined) { last.b = g.b; last.days += g.empty; last.starts.push(F.keys[g.a]); last.open = g.open; }
+    else out.push({ a: g.a, b: g.b, days: g.empty, starts: [F.keys[g.a]], open: g.open });
+  }
+  return out.map((c) => ({ from: F.keys[c.a], to: F.keys[c.b], days: c.days, starts: c.starts, open: !!c.open }));
 }
 
 /* ---------- the report ---------- */
@@ -185,7 +203,7 @@ function report(y, catalog, opts = {}) {
     const gaps = r.gaps.filter((x) => x.b >= first), Tm = Object.entries(ms).filter(([m]) => inM.has(m)), all = Tm.flatMap(([, c]) => c.parts), rg = rgOf(all);
     rows.push({ id: r.id, productId: r.productId, name: r.c.product, variant: r.c.variant || '', sku: r.c.sku || '', active: r.active, always: r.always || undefined, unsure: r.unsure || undefined, best: !!b, rank: b ? b.rank : null, pieces, sold: Math.round(sold), price: pieces > 0 ? Math.round(sold / pieces) : null, lastSold: last,
       stock: r.level[F.n - 1], out: !!out, since: out ? (out.before && out.a === 0 ? null : F.keys[out.a]) : null, emptyNow: out ? out.empty : 0,
-      empty: sum(Tm.map(([, c]) => c.empty)), times: gaps.length, months: Object.fromEntries(Tm.map(([m, c]) => [m, { empty: c.empty, best: c.best, rank: c.rank ?? null, lost: Math.round(c.lost), later: Math.round(c.later), parts: c.parts }])),
+      empty: sum(Tm.map(([, c]) => c.empty)), times: gaps.length, closures: closuresOf(F, r, gaps), months: Object.fromEntries(Tm.map(([m, c]) => [m, { empty: c.empty, best: c.best, rank: c.rank ?? null, lost: Math.round(c.lost), later: Math.round(c.later), parts: c.parts }])),
       ends: gaps.filter((x) => x.ended === 'back' && !x.before).map((x) => [F.keys[r.st[x.b] === 0 && x.b + 1 < F.n ? x.b + 1 : x.b], x.empty]),   // filed under the day it came back   // 4.2.0: stock-outs that came back: last day, empty days (days to refill)
       stockSeen: A.stockSeenOf({ always: r.alwaysNow, unsure: r.unsure, ...sn }), seen: sn,   // 4.8.0 (§35): labels only
       speed: speedNow(F, r), lost: Math.round(sum(Tm.map(([, c]) => c.lost))), lostBest: Math.round(sum(Tm.filter(([, c]) => c.best).map(([, c]) => c.lost))), later: Math.round(sum(Tm.map(([, c]) => c.later))), low: rg.low ?? undefined, high: rg.high ?? undefined,
@@ -199,7 +217,7 @@ function report(y, catalog, opts = {}) {
   const yb = yr('best'), ya = yr('all'), outRows = rows.filter((r) => r.out), sold = Math.round(sum(months.map((m) => m.sold))), bestSold = Math.round(sum(months.map((m) => m.bestSold)));
   for (const m of months) { m.sold = Math.round(m.sold); m.bestSold = Math.round(m.bestSold); for (const k of ['best', 'all']) for (const f of ['lost', 'later']) m[k][f] = Math.round(m[k][f]); delete m.parts; }
   const set = (k, l) => ({ back: biasOut(M.bias(l.filter((t) => t.kind === 'back'))), replay: biasOut(M.bias(l.filter((t) => t.kind === 'replay'))) });
-  return {
+  const out = {
     ok: true, rule: RULE, span: { from: months[0].from, to: F.keys[F.n - 1], held: F.keys[0] }, months,
     year: { sold, pieces: sum(months.map((m) => m.pieces)), bestSold, best: { ...yb, could: bestSold + yb.lost }, all: { ...ya, could: sold + ya.lost }, bestN: onLists.size, bestRan: yb.ran, bestNow: best.size, allRan: rows.filter((r) => r.empty > 0).length },
     now: { out: outRows.length, best: outRows.filter((r) => r.best).length, bestN: rows.filter((r) => r.best && r.active).length, onSale: F.rows.filter((r) => r.active).length },
@@ -208,6 +226,8 @@ function report(y, catalog, opts = {}) {
     score: scoreOf(F, yb, first, (r, t) => listOf(F.keys[Math.min(t, F.n - 1)]).map.has(r.id)),
     lock: Object.keys(lock.lists).length || Object.keys(lock.months).length ? lock : null, gateIn,
   };
+  Object.defineProperty(out, 'rangeOf', { value: rgOf, enumerable: false });   // 4.10.0: the engine's own range for a set of money parts (the drawer's rough figure)
+  return out;
 }
 
 module.exports = { RULE, GRACE, facts, bestOf, sums, report, win, quarterStart, K: { YEAR_DAYS, WINDOW, BEST_SHARE, MIN_PRICE, MIN_RANGE, ...M.K } };

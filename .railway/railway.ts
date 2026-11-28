@@ -45,6 +45,7 @@ export default defineRailway(() => {
       AZURE_CLIENT_ID: preserve(),
       AZURE_CLIENT_SECRET: preserve(),
       ALERT_WEBHOOK_URL: preserve(),
+      STOCK_ALERT_WEBHOOK_URL: preserve(),
       DIGEST_WEBHOOK_URL: preserve(),
       DIGEST_WEBHOOK_URL_CEO: preserve(),
       DIGEST_WEBHOOK_URL_FOUNDER: preserve(),

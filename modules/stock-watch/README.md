@@ -128,6 +128,7 @@ Railway builds the `Dockerfile` at the repo root, which copies this folder. Atta
 | `STORES` | Key Vault only: several stores, `STORES=brand-a,brand-b` (else `SHOPIFY_STORE`) |
 | Shopify key variables | see "Shopify, read-only" above |
 | `SHOPIFY_API_VERSION` | optional, default `2026-07` |
+| `STOCK_ALERT_WEBHOOK_URL` | optional (4.10.0): where stock alerts are POSTed, one batched message per store (`{ app, kind: 'stock', at, storeId, store, alerts, text }`); off when not set (the alerts still show on Out now). https only; only its host is ever logged. Separate from `ALERT_WEBHOOK_URL` (sync failures) |
 | `DIGEST_WEBHOOK_URL` | optional: where the morning digest is POSTed (env only; the page never sees or saves it) |
 | `DIGEST_WEBHOOK_URL_<ROLE>` | optional: one role's own recipient, e.g. `DIGEST_WEBHOOK_URL_CEO` (else `DIGEST_WEBHOOK_URL`) |
 | `PUBLIC_URL` | optional: the app's address for links in scheduled digests (Railway's `RAILWAY_PUBLIC_DOMAIN` is used if set) |

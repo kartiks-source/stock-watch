@@ -74,6 +74,7 @@ Google Sheet CSV / upload ───┘
 | `src/sheet-fetch.js` | Sheet sync fetch (SW-052): link must be https docs.google.com; ≤ 3 redirects by hand, only to https docs.google.com / *.googleusercontent.com; ≤ 20 MB; 20 s. Tests: `test/sheet-fetch.test.js` |
 | `src/helpers.js` | decision helpers on top of the report (LOGIC.md §15): why sentence + order-by date, still-out cost/day, PO CSV lines, Pause/Push lists, slow-seller Decide bucket. Pure, tested (`test/helpers.test.js`; HTTP in `test/helpers-server.test.js`; browser in `test/ui-helpers.test.js`, skipped unless `PLAYWRIGHT_PATH` points at a playwright package, `PLAYWRIGHT_CHANNEL=chrome` to use installed Chrome) |
 | `src/supplier-rules.js` | SW-040, pure: which supplier a variant has (SKU map, else Shopify vendor), `roundOrder` (up to MOQ, then case pack), supplier CSV in/out (LOGIC.md §6c) |
+| `src/stock-alerts.js` | 4.10.0 (LOGIC §38, ADR-0020): stock alerts (sold out, back, orders waiting, running low, long sold-out) per store in `alerts.json`; Out now's Alerts list; STOCK_ALERT_WEBHOOK_URL |
 | `src/gate.js` | 4.9.0 (LOGIC §36): measure or not per brand group (G1–G4, measured months), `gate.json` (locked decisions, in backups), `withhold` / `stripReport`: the server leaves the ₹ of a failing group out of every page and export |
 | `src/health.js` | 4.9.0 (LOGIC §36): the daily stock-data health check (3 ShopifyQL reads, exact dates), `health.json` |
 | `src/availability.js` | 4.9.0 (LOGIC §36): page-closed days from the stock pull's `availableForSale`, `availability.json` (in backups) |

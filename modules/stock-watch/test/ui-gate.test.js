@@ -119,8 +119,10 @@ test('drawer: missed tiles "can’t measure yet", the reason in the story, no �
     const pg = await page(w, h, '/?store=sammsara-demo', '#view .brand-h h1');
     await pg.evaluate((v) => { const b = document.createElement('button'); b.dataset.product = v; b.id = 'open-it'; document.body.append(b); b.click(); }, ids[0]);
     await pg.waitForSelector('#drawer .pstory');
-    assert.match(await pg.innerText('#missed-tile b'), /^(can’t measure yet|not known)$/, 'no ₹ (an unseen product already says "not known")');
-    assert.match(await pg.innerText('#drawer .pstory'), /Missed sales can’t be measured yet: Shopify can see stock-outs for 0% of best-seller sales \(needs 80%\)\./);
+    const tileB = await pg.innerText('#missed-tile b'), rough = /^rough ₹/.test(tileB);   // 4.10.0 (ADR-0019): a G3-blocked, stop-at-0 product shows its rough figure in the panel only
+    assert.match(tileB, /^(can’t measure yet|not known|rough ₹[\d.,]+(k| lakh)?)$/, 'no other ₹');
+    if (rough) assert.match(await pg.innerText('#missed-tile small'), /only days the page was closed/);
+    assert.match(await pg.innerText('#drawer .pstory'), rough ? /Rough estimate ₹[\d.,]+(k| lakh)?( \([^)]*\))? · only days the page was closed/ : /Missed sales can’t be measured yet: Shopify can see stock-outs for 0% of best-seller sales \(needs 80%\)\./);
     assert.match(await pg.innerText('#page-closed'), /^Page showed sold out on 9 of 21 days recorded \(since \d+ \w{3} \d{4}\)\.$/);
     assert.ok(await pg.$eval('#page-closed', (e) => !!e.closest('.ycal') || !document.querySelector('#drawer .ycal')), 'beside the day calendar (or alone when it is hidden)');
     assert.match(await pg.innerText('#stock-tile small'), /4 pieces ordered, waiting for stock/);

@@ -22,3 +22,5 @@ One file per decision, Nygard format (`0000-template.md`). Number in order; neve
 | 0016 | Per-store access: people made by the owner, scrypt hashes in DATA_DIR/access.json | Accepted |
 | 0017 | `/api/v1` is the stable contract for other tools | Accepted |
 | 0018 | Supplier terms per store; budget cut is one line by profit kept per ₹ | Accepted |
+| 0019 | A rough per-product figure while the brand group is blocked | Accepted |
+| 0020 | Stock alerts: one webhook per app, agency roles, routed by store id | Accepted |

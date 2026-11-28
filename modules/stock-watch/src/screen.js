@@ -90,7 +90,7 @@ function products(t) {
     const v = x.speed ? x.speed.perDay : 0, vn = x.speed ? x.speed.now : 0;
     return { productId: x.productId, variantId: x.id, ids: [x.id], name: nameOf(x), sku: x.sku, variants: 1, best: x.best, rank: x.rank, ...(x.active ? {} : { inactive: true }),
       sold: x.sold, units: x.pieces, share: pct(x.sold, tot), price: x.price || 0, pace: { perDay: r2(v), now: r2(vn), units: x.speed ? x.speed.units : 0, inDays: x.speed ? x.speed.days : 0 }, variantPace: { [x.id]: vn }, could: x.sold + (x.lost || 0), outFrom: { [x.id]: x.out ? x.since || t.span.held : null },
-      months, times: x.times, monthsOut: Object.keys(months).length, lost: x.lost || 0, counted: x.lost || 0, lostBest: x.lostBest || 0, low: x.low, high: x.high, later: x.later || 0, daysOut: x.empty, stockNow: Math.max(0, x.stock), ...(x.unsure ? { unsure: 1 } : {}), stockSeen: x.stockSeen, seen: x.seen, ...(x.withheld ? { withheld: x.withheld, lost: null, counted: null, lostBest: null, could: null, later: null, low: null, high: null } : {}),   // 4.8.0 (§35); 4.9.0 (§36): no ₹ while its group can't be measured
+      months, times: x.rough && x.closures ? x.closures.length : x.times, monthsOut: Object.keys(months).length, lost: x.lost || 0, counted: x.lost || 0, lostBest: x.lostBest || 0, low: x.low, high: x.high, later: x.later || 0, daysOut: x.empty, stockNow: Math.max(0, x.stock), ...(x.unsure ? { unsure: 1 } : {}), stockSeen: x.stockSeen, seen: x.seen, ...(x.withheld ? { withheld: x.withheld, lost: null, counted: null, lostBest: null, could: null, later: null, low: null, high: null } : {}),   // 4.8.0 (§35); 4.9.0 (§36): no ₹ while its group can't be measured
       image: x.image, adminUrl: x.adminUrl, webUrl: x.webUrl, life: x.life, ...(x.empty > 0 || x.out ? { strip: x.strip, outNow: !!x.out, since: x.since || null } : {}) };
   });
 }
@@ -247,18 +247,24 @@ function profile(prof, t, id) {
   const blank = !!x.withheld;   // 4.9.0 (§36): its group can't be measured now: no ₹ and nothing to work one out (pace, price used, pieces missed)
   if (blank) {
     if (t.gate) prof.withheld = { code: x.withheld, reason: (t.gate.now[x.best ? 'best' : 'other'] || {}).reason || null };
+    if (x.rough) prof.rough = x.rough;   // 4.10.0 (§37): the drawer only, never summed
     for (const g of list) { g.lost = null; g.later = null; g.parts = g.parts.map((p) => (p.no && p.no !== 'gate' ? p : { month: p.month, closed: p.closed, start: p.start, from: p.from, to: p.to, empty: p.empty, first: p.first, later: p.later, sib: p.sib, ...(p.best ? { best: 1 } : {}), no: 'gate', withheld: x.withheld, lost: null })); }
+  }
+  if (blank && x.rough && Array.isArray(x.closures)) {   // 4.10.0 (§37): Why this number lists the page's closures, the same count as everywhere in the drawer
+    const at = new Map(); x.closures.forEach((c, i) => c.starts.forEach((k) => at.set(k, i)));
+    const merged = []; for (const g of list) { const i = at.get(g.start), last = merged[merged.length - 1]; if (i != null && last && last.ci === i) { last.to = g.to; last.days += g.days; last.parts.push(...g.parts); } else merged.push({ ...g, ci: i }); }
+    list.length = 0; list.push(...merged.map(({ ci: _c, ...g }) => g));
   }
   const longest = list.slice().sort((a, b) => b.days - a.days)[0];
   for (const m of prof.months) {
     const M = t.months.find((z) => z.key === m.key), c = M ? cell(t, x, M) : null;
-    Object.assign(m, blank ? { missed: null, missedUnits: null, apart: 0, later: null, daysOut: c ? c.daysOut : 0, no: c ? WHY.gate : null } : { missed: c ? (c.withheld && !(c.lost > 0) ? null : c.lost) : 0, missedUnits: c ? c.units : 0, apart: 0, later: c ? c.later : 0, daysOut: c ? c.daysOut : 0, no: c ? c.no || null : null });
+    Object.assign(m, blank ? { missed: null, missedUnits: null, apart: 0, later: null, daysOut: c ? c.daysOut : 0, no: c ? WHY.gate : null, ...(x.rough && x.rough.months && x.rough.months[m.key] > 0 ? { rough: x.rough.months[m.key] } : x.rough && x.rough.why && x.rough.why[m.key] ? { roughWhy: x.rough.why[m.key] } : {}) } : { missed: c ? (c.withheld && !(c.lost > 0) ? null : c.lost) : 0, missedUnits: c ? c.units : 0, apart: 0, later: c ? c.later : 0, daysOut: c ? c.daysOut : 0, no: c ? c.no || null : null });
   }
   const cal = []; let k0 = t.span.from; for (const c of x.strip) { if (c !== '-') cal.push([k0, c === '2' ? 1 : c === '1' ? 0.5 : 0]); k0 = agency.keyPlus(k0, 1); }
   const inD = sum(cal.map((z) => z[1]));
   Object.assign(prof, { calendar: cal, inStock: { days: r2(inD), of: cal.length, pct: cal.length ? Math.round(inD / cal.length * 100) : null }, best: x.best, rank: x.rank ? { n: x.rank, of: t.best.n, list: true } : null, season: null,
     pace: { ...prof.pace, perDay: x.speed ? r2(x.speed.perDay) : 0, perWeek: x.speed ? r2(x.speed.perDay * 7) : 0, perMonth: x.speed ? r2(x.speed.perDay * 30.4) : 0, sixMonths: x.speed ? r2(x.speed.perDay) : 0, basis: 'rule', speed: x.speed },
-    outs: { times: x.times, days: r2(x.empty), longest: longest ? { from: longest.from, to: longest.to, days: r2(longest.days) } : null, open: x.out, since: x.since },
+    outs: { times: x.rough && x.closures ? x.closures.length : x.times, ...(x.rough && x.closures ? { closures: x.closures.length, merged: x.times - x.closures.length } : {}), days: r2(x.empty), longest: longest ? { from: longest.from, to: longest.to, days: r2(longest.days) } : null, open: x.out, since: x.since },
     could: blank ? null : x.sold + (x.lost || 0), missed: blank ? { value: null, units: null, apart: 0, low: null, high: null, later: null } : { value: x.lost || 0, units: r2(sum(prof.months.map((m) => m.missedUnits))), apart: 0, low: x.low ?? null, high: x.high ?? null, later: x.later || 0 },
     work: { rule: t.rule, best: x.best, gaps: list, proof: x.best ? t.proof.best : t.proof.other, why: WHY } });
   return prof;

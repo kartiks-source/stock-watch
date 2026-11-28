@@ -1315,4 +1315,16 @@ html.agency .scope button { white-space: nowrap; }   /* 4.2.0: "Best sellers" on
 @media (max-width: 760px) { .brand-h h1 .cant { display: none; } .brand-h p.cant-ph { display: block; } }
 span.linkbtn.nm { display: inline; }   /* the name and its punctuation are one inline element: no lone "," or "." at 390 */
 .ptable small.bo { display: block; font-size: 11px; font-weight: 400; }
+/* 4.10.0: the Alerts block on Out now (one compact panel) */
+.alerts h2 { font-size: 15px; margin: 0 0 6px; }
+.alerts .alist { list-style: none; margin: 0; padding: 0; }
+.alerts .alist li { padding: 3px 0; border-top: 1px solid var(--line); font-size: 13.5px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.alerts { padding-top: 10px; padding-bottom: 8px; }
+.alerts .alist li:first-child { border-top: 0; }
+.alerts .ak { display: inline-block; min-width: 56px; font-size: 11.5px; font-weight: 600; padding: 1px 6px; border-radius: 6px; background: var(--brand-wash2); color: var(--ink-2); }
+.alerts .ak.sold_out, .alerts .ak.long_sold_out { background: var(--lost-soft); color: var(--lost); }
+.alerts .ak.back { background: var(--ok-soft); color: var(--ok); }
+.alerts .anote { margin: 0 0 4px; }
+.alerts .amore { padding: 4px 0; min-height: 0; font-size: 13px; color: var(--brand); text-decoration: underline dotted; }
+@media (max-width: 760px) { .alerts .alist li { padding: 3px 0; font-size: 13px; } .alerts h2 .muted { display: none; } }
 

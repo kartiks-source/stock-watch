@@ -61,7 +61,7 @@ const zlib = require('node:zlib');
 const links = require('./src/links');       // 1.4.0: product image, Shopify admin and website links (LOGIC §19)
 const year = require('./src/year');         // 1.4.0: 12 months of daily sales + stock from ShopifyQL (LOGIC §20)
 const sell = require('./src/sell');         // 1.4.0: best sellers now, push / pause ads (LOGIC §23)
-const truth = require('./src/truth'), screen = require('./src/screen'), ledger = require('./src/ledger'), policy = require('./src/policy'), gate = require('./src/gate'), availability = require('./src/availability'), health = require('./src/health');   // 2.0.0: RULE.md
+const truth = require('./src/truth'), screen = require('./src/screen'), ledger = require('./src/ledger'), policy = require('./src/policy'), gate = require('./src/gate'), availability = require('./src/availability'), health = require('./src/health'), stockAlerts = require('./src/stock-alerts');   // 2.0.0: RULE.md
 const closed = require('./src/closed');     // 1.4.6: closed months keep the ₹ they closed with
 const status = require('./src/status');     // 1.4.7: active / draft / archived, and when
 const agency = require('./src/agency');     // 1.4.0: the brand report: best sellers out of stock, month by month (LOGIC §20–§22)
@@ -328,11 +328,29 @@ function truthOf(d, shop = null) {
        here, so every page, export and message built from this report shows none (the ledger keeps it) */
     const P = gate.plan(r.gateIn, L, Date.now(), r.score);   // r.score: the reason's number is the page's own
     if (keep && !readOnly()) { const n = gate.lock(P.add); if (n.length) console.log(`gate: locked ${n.join(', ')}`); }
-    return { ...gate.withhold(r, P.months), basis: b.basis, on: true };
+    const rough = gate.roughs(r, P.months[r.months[r.months.length - 1].key] || {});   // 4.10.0 (§37, ADR-0019): the drawer's rough ₹ where the count is the reason (G3)
+    const tg = gate.withhold(r, P.months); for (const x of tg.rows) if (rough.has(x.id)) x.rough = rough.get(x.id);
+    return { ...tg, basis: b.basis, on: true };
   });
   if (t.ok && shop && !t.linked) { links.annotate(t.rows, d.catalog, shop); t.linked = true; }
   return t;
 }
+/** 4.10.0 (LOGIC §38): stock alerts for the current store after a good pull: Shopify's "can be bought" from the pull itself, the watch
+ *  list from this quarter's best sellers and the last 14 days' top 20 by ₹; then sent once the pull queue moves on. */
+function alertsAfterPull(id, s) {
+  const d = store.load(), zone = TZ.zoneOf(d.settings);
+  const q = stockAlerts.pulled(() => {   // the snapshot is worked out only here, after the good pull
+    const t = truthOf(d), y = brandInputs(d).y; if (!t.ok) return null;
+    const list = t.months[t.months.length - 1].ids || new Map(), ranks = {}; for (const [k, v] of list) ranks[k] = v.rank;
+    const sales14 = {}, to = agency.keyPlus(TZ.dayKey(Date.now(), zone), -1), from = agency.keyPlus(to, -13);
+    for (const [vid, m] of Object.entries((y && y.sales && y.sales.by) || {})) for (const [k, x] of Object.entries(m)) if (k >= from && k <= to) sales14[vid] = (sales14[vid] || 0) + (Number(x[1]) || 0);
+    return stockAlerts.snapshot({ catalog: s.catalog, sellable: s.sellable || {}, rows: t.rows, bestIds: new Set(list.keys()), ranks, sales14 });
+  }, { now: Date.now(), zone });
+  if (q.length) log.info('stock alerts queued', { store: id, n: q.length });
+  setImmediate(() => { inStore(id, () => alertsDeliver()).catch((e) => console.warn('stock alerts:', e.message)); });   // after the pull is released
+}
+/** Send what is due for the current store (never throws). */
+function alertsDeliver() { const d = store.load(); return stockAlerts.deliver({ storeId: scope.id(), store: storeName(), zone: TZ.zoneOf(d.settings) }); }
 /** A period report with its money from the one rule (Shopify stores only). */
 function oneMoney(d, r, only = false, span = null) {
   const t = truthOf(d); if (!t.on || !r) return r;
@@ -485,6 +503,7 @@ async function pullOne(id) {
     });
     runs.finish(store.load(), run);
     store.setShopify({ lastSync: Date.now(), lastTry: started, lastError: null });
+    try { alertsAfterPull(id, s); } catch (e) { console.warn('stock alerts:', e.message); }   // 4.10.0 (§38): only after a fully good pull, from its own answer
     if (history.due(store.load().shopify)) await history.run().catch((e) => console.warn('history:', e.message));   // SW-063: once per store and rules version (1.1.1 redoes 1.1.0's), never fails the pull
     if (weeks.due(store.load().shopify, Date.now(), TZ.zoneOf(store.load().settings))) await weeks.run().catch((e) => console.warn('weeks:', e.message));   // 1.3.0: once a day per store, after the pull is saved; never fails it
     if (status.due()) await status.run();   // 1.4.7: once a day, never fails the pull
@@ -739,7 +758,8 @@ async function storeApi(req, res, url, role, id) {
     const body = cache.memo('brand', url.searchParams.get('full') === '1' ? 'full' : '', 60e3, () => {
       const t = truthData(); if (!t.on) return brandBody();   // demo, Flow, Sheet, CSV
       const hs = t.ok ? health.summary(health.load(), t.rows, brandInputs(d).cat) : null;   // 4.9.0 (§36): the stock-data health check
-      return { ...(t.ok ? screen.brand(t, { today: dayOf(Date.now()), stockOf: (v) => { const q = d.shopify && d.shopify.lastQty && d.shopify.lastQty[v]; return Number.isFinite(q) ? q : null; }, waitingOf: (v) => { const c = d.catalog && d.catalog[v]; return c && !c.oversell ? +c.waiting || 0 : 0; }, moreOf: (v) => !!(d.catalog && d.catalog[v] && d.catalog[v].moreLocations) }) : { ok: true, ready: false, reason: t.reason }), ...(hs ? { health: hs, healthLine: health.line(hs) } : {}), basis: t.basis, year: year.summary(year.load()), store: here, generatedAt: Date.now(), app: version.current() };
+      const al = t.ok ? stockAlerts.list(Date.now(), TZ.zoneOf(d.settings)) : null;   // 4.10.0 (§38): the Alerts list on Out now
+      return { ...(al ? { alerts: al } : {}), ...(t.ok ? screen.brand(t, { today: dayOf(Date.now()), stockOf: (v) => { const q = d.shopify && d.shopify.lastQty && d.shopify.lastQty[v]; return Number.isFinite(q) ? q : null; }, waitingOf: (v) => { const c = d.catalog && d.catalog[v]; return c && !c.oversell ? +c.waiting || 0 : 0; }, moreOf: (v) => !!(d.catalog && d.catalog[v] && d.catalog[v].moreLocations) }) : { ok: true, ready: false, reason: t.reason }), ...(hs ? { health: hs, healthLine: health.line(hs) } : {}), basis: t.basis, year: year.summary(year.load()), store: here, generatedAt: Date.now(), app: version.current() };
     });
     return send(res, 200, { ...body, rev: cache.rev() });
   }
@@ -875,7 +895,7 @@ async function storeApi(req, res, url, role, id) {
     const g = loadDemo();
     return send(res, 200, { ok: true, stock: g.stock.length, orders: g.orders.length });
   }
-  if (p === '/api/clear' && req.method === 'POST') { if (pulls.has(id)) return fail(res, 409, PULL_RUNNING); store.replaceAll([], [], 'empty'); onorder.clear(); decide.clear(); weekly.clear(); year.clear(); closed.clear(); ledger.clear(); status.clear(); policy.clear(); gate.clear(); availability.clear(); health.clear(); return send(res, 200, { ok: true }); }
+  if (p === '/api/clear' && req.method === 'POST') { if (pulls.has(id)) return fail(res, 409, PULL_RUNNING); store.replaceAll([], [], 'empty'); onorder.clear(); decide.clear(); weekly.clear(); year.clear(); closed.clear(); ledger.clear(); status.clear(); policy.clear(); gate.clear(); availability.clear(); health.clear(); stockAlerts.clear(); return send(res, 200, { ok: true }); }
   if (p === '/api/export/reorder.csv' && req.method === 'GET') {
     /* SW-025: usable as a PO: the tab filter and search on the page, vendor, unit cost, variant ID (LOGIC.md §15b) */
     const r = gated(d, links.annotateReport(helpers.enrich(engine.report(d.stock, d.orders, settingsFor(url, d.settings), reportOpts())), d.catalog, shopLinks()));   // 4.9.0 (§36): no ₹ for groups that can't be measured
@@ -1069,7 +1089,9 @@ async function main() {
   const loop = () => pullAll().catch((e) => console.warn('pull loop:', e.message));
   timers.push(setInterval(loop, SYNC_EVERY));
   if (keys.status().source) timers.push(setTimeout(loop, 5000));
-  timers.push(digests.schedule(digestCtx, (fn) => eachStore(fn)));   // SW-028: every minute, each store; sends at its set hour
+  timers.push(digests.schedule(digestCtx, (fn) => eachStore(fn)));
+  eachStore(() => { stockAlerts.recover(); }).catch(() => {});   // 4.10.0: an alert left mid-send by a crash is dropped, never repeated
+  timers.push(setInterval(() => eachStore(() => alertsDeliver()).catch((e) => console.warn('stock alerts:', e.message)), 60e3));   // releases the 22:00–08:00 hold, the 9 am list, retries   // SW-028: every minute, each store; sends at its set hour
   timers.forEach((t) => t.unref());
   };
   if (instance.held()) work();
