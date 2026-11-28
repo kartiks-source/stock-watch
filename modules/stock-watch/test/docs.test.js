@@ -83,3 +83,13 @@ test('.railway/railway.ts preserves every variable the app reads (omit=delete wo
   assert.deepEqual(missing, []);
   assert.ok(kept.has('RAILWAY_RUN_UID'));
 });
+
+/* 4.9.0: the files, fields and rules of LOGIC §36 are written down where people look for them */
+test('docs: 4.9.0 is in FORMATS, API, LOGIC, RULE and the CHANGELOG', () => {
+  const M = path.join(__dirname, '..'), read = (f) => fs.readFileSync(path.join(M, f), 'utf8');
+  for (const f of ['gate.json', 'availability.json', 'health.json']) assert.ok(read('FORMATS.md').includes(f), `FORMATS: ${f}`);
+  assert.match(read('LOGIC.md'), /^## 36\. 4\.9:/m); assert.match(read('RULE.md'), /Shown or withheld \(4\.9\.0\)/);
+  for (const f of ['profile.withheld', 'pageClosed', 'healthLine', 'totals.withheld']) assert.ok(read('API.md').includes(f), `API: ${f}`);
+  assert.match(read('CHANGELOG.md'), /^## 4\.9\.0 /m);
+});
+

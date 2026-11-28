@@ -37,9 +37,9 @@ function dailyOf(t, x, best = false) {   // 4.2.0: best = only the months it was
   }
   W.set(x, m); return m;
 }
-const WHY = { unsure: 'Shopify’s stock record doesn’t add up, or it sells at 0', gift: 'a gift line', 'started-empty': 'already empty when our record begins', 'few-sales': 'it sold fewer than 3 in its days in stock before, too few to estimate', 'few-days': 'fewer than 60 days in stock in the 90 days before (best sellers: in the 12 months before)' };
+const WHY = { gate: 'missed sales can’t be measured for this group yet', unsure: 'Shopify’s stock record doesn’t add up, or it sells at 0', gift: 'a gift line', 'started-empty': 'already empty when our record begins', 'few-sales': 'it sold fewer than 3 in its days in stock before, too few to estimate', 'few-days': 'fewer than 60 days in stock in the 90 days before (best sellers: in the 12 months before)' };
 /** 4.2.0: why a month carries no ₹, in a few words for the home page's grey line */
-const WHY_SHORT = { later: 'out 60+ days', 'few-days': 'too little history', 'few-sales': 'too few sales', 'started-empty': 'empty when our record began', gift: 'gift line', unsure: 'stock record doesn’t add up', sib: 'another size was in stock' };
+const WHY_SHORT = { gate: 'can’t measure yet', later: 'out 60+ days', 'few-days': 'too little history', 'few-sales': 'too few sales', 'started-empty': 'empty when our record began', gift: 'gift line', unsure: 'stock record doesn’t add up', sib: 'another size was in stock' };
 
 /* ---------- 4.2.0: the home page, month first ---------- */
 const GRACE = 3;   // a month closes 3 days after it ends (src/truth.js GRACE)
@@ -71,6 +71,7 @@ function refills(months, list) {
 }
 /** ₹ a day a row that is out now keeps missing (0 when it carries no ₹, or it has been out over 60 days). */
 function costNow(t, x) {
+  if (x.withheld) return null;   // 4.9.0 (§36): its group can't be measured yet: no ₹ a day
   if (!x.out) return 0;
   const m = t.months[t.months.length - 1], c = x.months[m.key], p = c && c.parts[c.parts.length - 1];
   return p && p.lost > 0 && p.to === m.to && Date.parse(m.to) - Date.parse(p.start) < 59 * DAY ? Math.round(p.perDay * p.price) : 0;   // the same ₹ a day as its money (4.5: no trim)
@@ -79,7 +80,7 @@ function cell(t, x, m) {
   const c = x.months[m.key]; if (!c) return null;
   const ds = emptyDays(t, x, m.from, m.to), keys = ds.map((z) => z[0]), no = [...new Set(c.parts.map((p) => p.no).filter(Boolean))], units = sum(c.parts.map((p) => p.units || 0));
   const why = [...new Set(c.parts.filter((p) => !(p.lost > 0)).map((p) => p.no || (p.later > 0 ? 'later' : p.sib > 0 ? 'sib' : null)).filter(Boolean))];
-  return { daysOut: c.empty, dates: keys, range: agency.ranges(keys), units: r2(units), countedUnits: r2(units), moneyDays: sum(c.parts.map((p) => p.first || 0)), countedDays: r2(sum(c.parts.filter((p) => p.lost > 0).map((p) => p.counted || 0))), lost: c.lost, counted: c.lost, best: c.best, rank: c.rank ?? null, later: c.later || 0, ...(no.length ? { no: no.map((k) => WHY[k] || k).join(', ') } : {}), ...(why.length ? { why } : {}) };
+  return { daysOut: c.empty, dates: keys, range: agency.ranges(keys), units: r2(units), countedUnits: r2(units), moneyDays: sum(c.parts.map((p) => p.first || 0)), countedDays: r2(sum(c.parts.filter((p) => p.lost > 0).map((p) => p.counted || 0))), lost: c.withheld && !(c.lost > 0) ? null : c.lost, counted: c.withheld && !(c.lost > 0) ? null : c.lost, ...(c.withheld ? { withheld: c.withheld } : {}), best: c.best, rank: c.rank ?? null, later: c.later || 0, ...(no.length ? { no: no.map((k) => WHY[k] || k).join(', ') } : {}), ...(why.length ? { why } : {}) };
 }
 
 function products(t) {
@@ -89,12 +90,12 @@ function products(t) {
     const v = x.speed ? x.speed.perDay : 0, vn = x.speed ? x.speed.now : 0;
     return { productId: x.productId, variantId: x.id, ids: [x.id], name: nameOf(x), sku: x.sku, variants: 1, best: x.best, rank: x.rank, ...(x.active ? {} : { inactive: true }),
       sold: x.sold, units: x.pieces, share: pct(x.sold, tot), price: x.price || 0, pace: { perDay: r2(v), now: r2(vn), units: x.speed ? x.speed.units : 0, inDays: x.speed ? x.speed.days : 0 }, variantPace: { [x.id]: vn }, could: x.sold + (x.lost || 0), outFrom: { [x.id]: x.out ? x.since || t.span.held : null },
-      months, times: x.times, monthsOut: Object.keys(months).length, lost: x.lost || 0, counted: x.lost || 0, lostBest: x.lostBest || 0, low: x.low, high: x.high, later: x.later || 0, daysOut: x.empty, stockNow: Math.max(0, x.stock), ...(x.unsure ? { unsure: 1 } : {}), stockSeen: x.stockSeen, seen: x.seen,   // 4.8.0 (§35)
+      months, times: x.times, monthsOut: Object.keys(months).length, lost: x.lost || 0, counted: x.lost || 0, lostBest: x.lostBest || 0, low: x.low, high: x.high, later: x.later || 0, daysOut: x.empty, stockNow: Math.max(0, x.stock), ...(x.unsure ? { unsure: 1 } : {}), stockSeen: x.stockSeen, seen: x.seen, ...(x.withheld ? { withheld: x.withheld, lost: null, counted: null, lostBest: null, could: null, later: null, low: null, high: null } : {}),   // 4.8.0 (§35); 4.9.0 (§36): no ₹ while its group can't be measured
       image: x.image, adminUrl: x.adminUrl, webUrl: x.webUrl, life: x.life, ...(x.empty > 0 || x.out ? { strip: x.strip, outNow: !!x.out, since: x.since || null } : {}) };
   });
 }
 
-function brand(t, { stockOf = null, today = null } = {}) {
+function brand(t, { stockOf = null, today = null, waitingOf = null, moreOf = null } = {}) {   // 4.9.0: waitingOf(id) = pieces waiting for stock (src/shopify.js waitingOf)
   if (!t.ok || t.ready === false) return { ok: false, reason: t.reason || 'short' };
   const label = agency.monthLabel;
   /* 4.8.0 (§35): best sellers whose stock-outs Shopify's log can't show (set to keep selling, or the count not kept) */
@@ -102,6 +103,7 @@ function brand(t, { stockOf = null, today = null } = {}) {
   const months = t.months.map((m) => {
     const of = (k, sold) => ({ lost: m[k].lost, low: m[k].low, high: m[k].high, n: m[k].n, later: m[k].later, out: m[k].rows, ran: m[k].ran, daysOut: m[k].empty, noMoney: m[k].noMoney, sold, pct: pct(m[k].lost, sold), late: 0, est: 0, nr: 0, apart: 0, total: m[k].lost, units: 0 });
     const best = of('best', m.bestSold), all = of('all', m.sold);
+    for (const [k, z] of [['best', best], ['all', all]]) if (m[k].withheld) Object.assign(z, { lost: null, total: null, later: null, pct: null, withheld: m[k].withheld });   // 4.9.0 (§36)
     return { key: m.key, label: label(m.key), from: m.from, to: m.to, days: m.days, sold: m.sold, units: m.pieces, closed: m.closed, listN: m.listN, cantSee: m.ids ? cant(m.ids.keys()) : 0, best, all, lost: best.lost, pct: best.pct, bestOut: best.out, daysOut: best.daysOut };
   });
   /* 4.2.0: each month beside the same dates of the month before (₹ from the per-day split, so any dates add up), days to refill */
@@ -115,17 +117,17 @@ function brand(t, { stockOf = null, today = null } = {}) {
   });
   const yr = refills(months, t.rows.map((x) => ({ ends: x.ends, best: (m) => !!(x.months[m] && x.months[m].best) })));
   const y = t.year, ps = products(t);
-  const head = (k, o) => ({ lost: y[k].lost, low: y[k].low, high: y[k].high, later: y[k].later, could: y[k].could, open: y[k].open, noMoney: y[k].noMoney, daysOut: y[k].empty, late: 0, est: 0, nr: 0, apart: 0, total: y[k].lost, ...o, pct: pct(y[k].lost, o.sold) });
+  const head = (k, o) => ({ lost: y[k].lost, low: y[k].low, high: y[k].high, later: y[k].later, could: y[k].could, open: y[k].open, noMoney: y[k].noMoney, daysOut: y[k].empty, late: 0, est: 0, nr: 0, apart: 0, total: y[k].lost, ...o, pct: y[k].lost == null ? null : pct(y[k].lost, o.sold), ...(y[k].withheld ? { withheld: y[k].withheld, part: !!y[k].part } : {}) });
   const headline = { from: t.span.from, through: t.span.to, sold: y.sold, lost: y.best.lost, daysOut: y.best.empty, bestsellers: y.bestN, bestRanOut: y.bestRan, cantSee: cant(new Set(t.months.flatMap((m) => (m.ids ? [...m.ids.keys()] : [])))), unsure: 0, best: head('best', { products: y.bestN, ranOut: y.bestRan, sold: y.bestSold }), all: head('all', { products: ps.length, ranOut: y.allRan, sold: y.sold }) };
   for (const k of ['best', 'all']) Object.assign(headline[k], yr[k]);
   const last = months[months.length - 1];
   const now = t.rows.map((x, i) => ({ x, p: ps[i] })).filter(({ x }) => x.active).map(({ x, p }) => {
     const c = p.months[last.key];
     const live = stockOf ? stockOf(x.id) : null;
-    return { ...p, months: undefined, id: x.id, out: x.out, outVariants: x.out ? 1 : 0, variantsLive: 1, outSince: null, outFromDay: x.out ? x.since || t.span.held : null, stock: live != null ? live : Math.max(0, x.stock), daysOutMonth: c ? c.daysOut : 0, rangeMonth: c ? c.range : '', lostMonth: c ? c.lost : 0, unitsMonth: c ? c.units : 0, missedMonthAll: c ? c.lost : 0, moneyDaysMonth: c ? c.moneyDays : 0, no: c ? c.no : null, costPerDay: costNow(t, x) };
+    return { ...p, months: undefined, id: x.id, out: x.out, outVariants: x.out ? 1 : 0, variantsLive: 1, outSince: null, outFromDay: x.out ? x.since || t.span.held : null, stock: live != null ? live : Math.max(0, x.stock), daysOutMonth: c ? c.daysOut : 0, rangeMonth: c ? c.range : '', lostMonth: c ? c.lost : 0, unitsMonth: c ? c.units : 0, missedMonthAll: c ? c.lost : 0, moneyDaysMonth: c ? c.moneyDays : 0, no: c ? c.no : null, costPerDay: costNow(t, x), ...(x.withheld ? { lostMonth: null, missedMonthAll: null, unitsMonth: null } : {}), ...(waitingOf && waitingOf(x.id) > 0 ? { waiting: waitingOf(x.id), ...(moreOf && moreOf(x.id) ? { waitingMore: true } : {}) } : {}) };
   }).sort((a, b) => (b.out - a.out) || (b.lostMonth - a.lostMonth) || (b.sold - a.sold));
   const keys = months.map((m) => m.key);
-  return { ok: true, rule: t.rule, home: { defaultMonth: defaultMonth(today || t.span.to, keys), today, stripFrom: t.span.from }, span: { from: t.span.from, through: t.span.to, days: sum(t.months.map((m) => m.days)) }, window: { from: t.span.from, through: t.span.to }, asOf: { through: t.span.to }, settings: { bestShare: 0.8, paceMonths: 0 }, months, headline, products: ps, proof: t.proof, score: t.score, bestList: t.best, countsNow: t.now,
+  return { ok: true, rule: t.rule, ...(t.gate ? { gate: gateOut(t) } : {}), home: { defaultMonth: defaultMonth(today || t.span.to, keys), today, stripFrom: t.span.from }, span: { from: t.span.from, through: t.span.to, days: sum(t.months.map((m) => m.days)) }, window: { from: t.span.from, through: t.span.to }, asOf: { through: t.span.to }, settings: { bestShare: 0.8, paceMonths: 0 }, months, headline, products: ps, proof: t.proof, score: t.score, bestList: t.best, countsNow: t.now,
     now: now.filter((p) => p.best), nowAll: now.filter((p) => !p.best), ads: ads(now) };
 }
 
@@ -179,7 +181,7 @@ function home(r, details = {}, today = null) {
 function ads(now) {
   const push = [], pause = [];
   for (const p of now) {
-    const v = p.pace.now, wk = v * 7, row = { outFromDay: p.outFromDay, id: p.id, variantId: p.variantId, name: p.name, sku: p.sku, image: p.image, adminUrl: p.adminUrl, webUrl: p.webUrl, best: p.best, stock: p.stock, pace: v, price: p.price, perDayValue: Math.round(v * p.price), coverWeeks: wk > 0 ? r2(p.stock / wk) : null, daysLeft: v > 0 ? r2(p.stock / v) : null, costPerDay: p.costPerDay };
+    const v = p.pace.now, wk = v * 7, row = { outFromDay: p.outFromDay, id: p.id, variantId: p.variantId, name: p.name, sku: p.sku, image: p.image, adminUrl: p.adminUrl, webUrl: p.webUrl, best: p.best, stock: p.stock, pace: v, price: p.price, perDayValue: p.withheld ? null : Math.round(v * p.price), ...(p.withheld ? { withheld: p.withheld } : {}), coverWeeks: wk > 0 ? r2(p.stock / wk) : null, daysLeft: v > 0 ? r2(p.stock / v) : null, costPerDay: p.costPerDay };
     if (p.out ? p.best || wk >= PUSH_A_WEEK : wk >= PUSH_A_WEEK && p.stock / v < SOON_DAYS) pause.push(row);
     else if (!p.out && wk >= PUSH_A_WEEK && row.coverWeeks >= COVER_WEEKS) push.push(row);
   }
@@ -191,6 +193,10 @@ function ads(now) {
 function between(t, x, from, to, best = false) {
   let lost = 0, units = 0; for (const [k, [a, b]] of dailyOf(t, x, best)) if (k >= from && k <= to) { lost += a; units += b; }
   return { lost, units, empty: sum(emptyDays(t, x, from, to).map((z) => z[1])) };
+}
+/** 4.9.0 (§36): what the screens say about the gate: each group now ({ show, code, reason }), and each month's codes. */
+function gateOut(t) {
+  const g = t.gate; return { now: g.now, months: Object.fromEntries(Object.entries(g.months).map(([k, d]) => [k, { best: d.best.show ? null : d.best.code, other: d.other.show ? null : d.other.code }])) };
 }
 /** The period report with its money from the one rule. Mutates and returns rep. */
 /* 4.8.0 (LOGIC §35): set to keep selling at 0 now: no in-stock pace (its days are left out of the speed), so its plain 12-month average, never "No sales lately" */
@@ -238,17 +244,22 @@ function profile(prof, t, id) {
   const gaps = new Map();
   for (const m of t.months) for (const p of (x.months[m.key] || { parts: [] }).parts) { const g = gaps.get(p.start) || { start: p.start, from: p.from, to: p.to, days: 0, lost: 0, later: 0, parts: [], best: !!p.best }; g.to = p.to; g.days += p.empty; g.parts.push({ ...p, month: m.key, closed: m.closed }); g.lost += p.lost || 0; g.later += p.laterLost || 0; gaps.set(p.start, g); }
   const list = [...gaps.values()].sort((a, b) => a.start < b.start ? -1 : 1);
+  const blank = !!x.withheld;   // 4.9.0 (§36): its group can't be measured now: no ₹ and nothing to work one out (pace, price used, pieces missed)
+  if (blank) {
+    if (t.gate) prof.withheld = { code: x.withheld, reason: (t.gate.now[x.best ? 'best' : 'other'] || {}).reason || null };
+    for (const g of list) { g.lost = null; g.later = null; g.parts = g.parts.map((p) => (p.no && p.no !== 'gate' ? p : { month: p.month, closed: p.closed, start: p.start, from: p.from, to: p.to, empty: p.empty, first: p.first, later: p.later, sib: p.sib, ...(p.best ? { best: 1 } : {}), no: 'gate', withheld: x.withheld, lost: null })); }
+  }
   const longest = list.slice().sort((a, b) => b.days - a.days)[0];
   for (const m of prof.months) {
     const M = t.months.find((z) => z.key === m.key), c = M ? cell(t, x, M) : null;
-    Object.assign(m, { missed: c ? c.lost : 0, missedUnits: c ? c.units : 0, apart: 0, later: c ? c.later : 0, daysOut: c ? c.daysOut : 0, no: c ? c.no || null : null });
+    Object.assign(m, blank ? { missed: null, missedUnits: null, apart: 0, later: null, daysOut: c ? c.daysOut : 0, no: c ? WHY.gate : null } : { missed: c ? (c.withheld && !(c.lost > 0) ? null : c.lost) : 0, missedUnits: c ? c.units : 0, apart: 0, later: c ? c.later : 0, daysOut: c ? c.daysOut : 0, no: c ? c.no || null : null });
   }
   const cal = []; let k0 = t.span.from; for (const c of x.strip) { if (c !== '-') cal.push([k0, c === '2' ? 1 : c === '1' ? 0.5 : 0]); k0 = agency.keyPlus(k0, 1); }
   const inD = sum(cal.map((z) => z[1]));
   Object.assign(prof, { calendar: cal, inStock: { days: r2(inD), of: cal.length, pct: cal.length ? Math.round(inD / cal.length * 100) : null }, best: x.best, rank: x.rank ? { n: x.rank, of: t.best.n, list: true } : null, season: null,
     pace: { ...prof.pace, perDay: x.speed ? r2(x.speed.perDay) : 0, perWeek: x.speed ? r2(x.speed.perDay * 7) : 0, perMonth: x.speed ? r2(x.speed.perDay * 30.4) : 0, sixMonths: x.speed ? r2(x.speed.perDay) : 0, basis: 'rule', speed: x.speed },
     outs: { times: x.times, days: r2(x.empty), longest: longest ? { from: longest.from, to: longest.to, days: r2(longest.days) } : null, open: x.out, since: x.since },
-    could: x.sold + (x.lost || 0), missed: { value: x.lost || 0, units: r2(sum(prof.months.map((m) => m.missedUnits))), apart: 0, low: x.low ?? null, high: x.high ?? null, later: x.later || 0 },
+    could: blank ? null : x.sold + (x.lost || 0), missed: blank ? { value: null, units: null, apart: 0, low: null, high: null, later: null } : { value: x.lost || 0, units: r2(sum(prof.months.map((m) => m.missedUnits))), apart: 0, low: x.low ?? null, high: x.high ?? null, later: x.later || 0 },
     work: { rule: t.rule, best: x.best, gaps: list, proof: x.best ? t.proof.best : t.proof.other, why: WHY } });
   return prof;
 }

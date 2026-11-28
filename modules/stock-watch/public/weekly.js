@@ -51,7 +51,8 @@
     const cells = shown.map((m) => {
       const [label, isMoney, tip] = LABEL[m.k], v = a[m.k], w = b ? b[m.k] : null;
       const pct = v != null && w ? ` (${v >= w ? '+' : '−'}${inr.format(Math.round(Math.abs(v - w) / w * 100))}%)` : '';
-      return `<div class="wk-c" title="${esc(`${tip}. Last week: ${w == null ? 'no data' : isMoney ? money(w) : inr.format(w)}${pct}`)}"><span>${label}</span><b class="${m.k === 'lost' || m.k === 'lostProfit' ? 'lostv' : ''}">${isMoney ? money(v) : inr.format(v)}</b>${delta(m, v, w)}</div>`;
+      const lab = m.k === 'lost' && a.only ? `${label} (${a.only === 'best' ? 'best sellers' : 'other products'} only)` : label;   // 4.9.0 (LOGIC §36)
+      return `<div class="wk-c" title="${esc(`${tip}. Last week: ${w == null ? 'no data' : isMoney ? money(w) : inr.format(w)}${pct}`)}"><span>${lab}</span><b class="${m.k === 'lost' || m.k === 'lostProfit' ? 'lostv' : ''}">${isMoney ? money(v) : inr.format(v)}</b>${delta(m, v, w)}</div>`;
     }).join('');
     const movers = s.movers.length ? `<div class="wk-mv"><h3 class="mv-h">Sales lost changed most</h3>${s.movers.map((x) => `<div class="wk-row" data-product="${esc(x.id)}" tabindex="0" role="button" title="${esc(`${x.name}: ${money(x.now)} lost this week, ${money(x.before)} last week`)}"><span class="name">${esc(x.name)}</span><span class="num">${money(x.now)}</span><span class="wk-d ${x.change > 0 ? 'bad' : 'good'}"><span aria-hidden="true">${x.change > 0 ? '▲' : '▼'}</span> ${money(Math.abs(x.change))}</span></div>`).join('')}</div>` : '';
     const sub = b ? `${span(s.from, s.upTo)} vs ${span(s.prevFrom, s.prevTo)}` : `${span(s.from, s.upTo)} · last week: not enough history yet`;

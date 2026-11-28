@@ -42,6 +42,10 @@ Why this rule (26 Nov 2026): plain to explain, and it beat 3.0 on best sellers (
 
 Each with its 95% interval (by product).
 
+## Shown or withheld (4.9.0)
+
+The money above is always worked out and locked. A brand group (best sellers / other products) shows it only when Shopify's data can carry it, checked on the measured months (closed months whose product sales are within ±2% of the shop's): Shopify can see stock-outs for 80%+ of the group's sales; at least 3 measured closed months; on normal days real ÷ ours within 0.85–1.15 (10+ products, 10+ non-overlapping 30-day windows); every real stock-out check with 10+ products and 30+ checks within 1.00–1.30, and at least one. Under 90 days of record: "Checking". Otherwise the screens say "Can't measure missed sales yet" with the first failing reason, and every page, export and message leaves the ₹ out. Each closed month's final decision (shown, or blocked by G1–G3, or not measured) is locked with the month (gate.json); a month short only of months or days is judged again later; a month that fails blanks only itself; the open month uses the last closed measured month's. Nothing here changes a number in the ledger (LOGIC §36).
+
 ## Lock
 
 A month is locked 3 days after it ends: empty days, speed, like-for-like, price, ₹ and range are saved and never worked out again under this rule. The best-seller list is locked on its quarter's first report. The current month says "so far" and can still move.

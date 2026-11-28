@@ -1,4 +1,5 @@
 'use strict';
+const availability = require('./availability');
 /*
  * Read-only Shopify pull. Every call goes through gql(), which refuses anything that isn't a
  * plain GraphQL query, so this app cannot change a store even if its token could.
@@ -79,10 +80,11 @@ async function gql(doc, variables = {}, { fetchImpl = fetch, tries = 0, version 
 
 /** 1.4.0: product images are Shopify's CDN copies at this width (small, for 40–48 px rows and a 160 px drawer at 2×). */
 const IMG_PX = 320;
+const LEVELS = 5;   // 4.9.0: locations read per variant for pieces waiting (the same read: requested cost 156 a page of 250, checked 28 Nov 2026)
 const STOCK_Q = `query Stock($after: String) {
   productVariants(first: 250, after: $after) {
     pageInfo { hasNextPage endCursor }
-    nodes { id sku title price compareAtPrice createdAt inventoryPolicy inventoryQuantity inventoryItem { tracked unitCost { amount } } product { id title status productType tags vendor handle onlineStoreUrl publishedAt featuredMedia { preview { image { url(transform: { maxWidth: ${IMG_PX} }) } } } } }
+    nodes { id sku title price compareAtPrice createdAt availableForSale inventoryPolicy inventoryQuantity inventoryItem { tracked unitCost { amount } inventoryLevels(first: ${LEVELS}) { pageInfo { hasNextPage } nodes { quantities(names: ["available", "committed"]) { name quantity } } } } product { id title status productType tags vendor handle onlineStoreUrl publishedAt featuredMedia { preview { image { url(transform: { maxWidth: ${IMG_PX} }) } } } } }
   }
 }`;
 /** 1.4.0: the shop's own address, for "View on website" links when a product has no onlineStoreUrl (LOGIC §19). */
@@ -144,8 +146,20 @@ const vid = (gid) => String(gid || '').replace(/^gid:\/\/shopify\/ProductVariant
  * the catalog: every variant returned, with stock now, attributes and whether it's active (SW-002).
  * Inactive = product archived or draft, or stock not tracked; it's kept in the catalog, marked.
  */
+/**
+ * 4.9.0 (LOGIC §36): pieces ordered while there is no stock to send: min(committed, −available), summed over locations, for variants
+ * that stop selling at 0 only (a keep-selling one below 0 is a normal backorder). 0 when not known. A checkout that doesn't reserve
+ * stock doesn't count here either, so it is a floor.
+ */
+function waitingOf(v) {
+  if (!v || v.inventoryPolicy !== 'DENY' || (v.inventoryItem && v.inventoryItem.tracked === false)) return 0;
+  const levels = v.inventoryItem && v.inventoryItem.inventoryLevels && v.inventoryItem.inventoryLevels.nodes; if (!Array.isArray(levels)) return 0;
+  let a = 0, c = 0, any = false;
+  for (const l of levels) for (const q of (l && l.quantities) || []) { const n = Number(q.quantity); if (!Number.isFinite(n)) continue; any = true; if (q.name === 'available') a += n; else if (q.name === 'committed') c += n; }
+  return any && c > 0 && a < 0 ? Math.min(c, -a) : 0;
+}
 function diffStock(variants, lastQty, t) {
-  const rows = []; const next = {}; const catalog = {}; const excluded = { notActive: 0, untracked: 0 }, policy = {};   // 4.8.0: policy = { variantId: keeps selling at 0 } where Shopify said (src/policy.js)   // counted for the run history (SW-030)
+  const rows = []; const next = {}; const catalog = {}; const excluded = { notActive: 0, untracked: 0 }, policy = {}, avail = {}; let manyLocations = 0;   // 4.9.0: avail = { variantId: page closed } (src/availability.js)   // 4.8.0: policy = { variantId: keeps selling at 0 } where Shopify said (src/policy.js)   // counted for the run history (SW-030)
   for (const v of variants) {
     const id = vid(v.id); const now = Number(v.inventoryQuantity);
     if (!id) continue;
@@ -164,6 +178,10 @@ function diffStock(variants, lastQty, t) {
       ...(Number(v.compareAtPrice) > 0 ? { compareAt: Number(v.compareAtPrice) } : {}),   // 1.4.1: MRP, the "compare at" price (LOGIC §24)
     };
     if (v.inventoryPolicy === 'CONTINUE' || v.inventoryPolicy === 'DENY') policy[id] = v.inventoryPolicy === 'CONTINUE';
+    const closed = availability.closedOf(v); if (closed !== undefined) avail[id] = closed;
+    const w = waitingOf(v), cut = !!(v.inventoryItem && v.inventoryItem.inventoryLevels && v.inventoryItem.inventoryLevels.pageInfo && v.inventoryItem.inventoryLevels.pageInfo.hasNextPage);
+    if (w > 0) catalog[id].waiting = w;
+    if (cut) { catalog[id].moreLocations = true; manyLocations++; }   // more than LEVELS locations: pieces waiting is at least this (said on screen, logged)
     if (!tracked) excluded.untracked++; else if (status !== 'ACTIVE') excluded.notActive++;
     if (!catalog[id].active || !Number.isFinite(now)) continue;
     next[id] = now;
@@ -171,7 +189,7 @@ function diffStock(variants, lastQty, t) {
     if (before === now) continue;
     rows.push({ t, variantId: id, sku: v.sku || '', product: v.product?.title || '', variant, before, now, price: Number(v.price) || 0, ...(v.product?.productType ? { type: v.product.productType } : {}), ...(v.product?.vendor ? { vendor: v.product.vendor } : {}), ...(cost ? { cost } : {}) });
   }
-  return { rows, lastQty: next, catalog, excluded, policy };
+  return { rows, lastQty: next, catalog, excluded, policy, avail, manyLocations };
 }
 
 /** 1.4.0 (LOGIC §19): what the catalog keeps to show and link a product. image = Shopify CDN URL (https://cdn.shopify.com
@@ -353,4 +371,4 @@ async function pullOrders(since, { q = gql, now = Date.now(), onPage = () => {} 
   return { total, cursor };
 }
 
-module.exports = { gql, assertReadOnly, diffStock, productLinks, shopInfo, SHOP_Q, IMG_PX, orderRows, reversalEvents, refundsByLine, netUnitPrice, pullStock, pullOrders, API_VERSION, PRICE_BASIS, ORDER_FIELDS, SCOPES: ['read_products', 'read_inventory', 'read_orders'] };
+module.exports = { waitingOf, LEVELS, STOCK_Q, gql, assertReadOnly, diffStock, productLinks, shopInfo, SHOP_Q, IMG_PX, orderRows, reversalEvents, refundsByLine, netUnitPrice, pullStock, pullOrders, API_VERSION, PRICE_BASIS, ORDER_FIELDS, SCOPES: ['read_products', 'read_inventory', 'read_orders'] };

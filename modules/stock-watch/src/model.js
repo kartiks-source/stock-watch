@@ -101,18 +101,21 @@ function poissonMad(m) {
  *   after     Full days 4–30 after a real stock-out came back, guessed with the pace it had when it ran out
  * Each: n, products, real ₹, guess ₹, total = guess ÷ real − 1, miss = Σ|guess − real| ÷ real, floor = chance alone (Poisson), ratio = real ÷ guess.
  */
-function scorecard(F, bestAt) {
-  const acc = () => ({ n: 0, p: new Set(), real: 0, guess: 0, err: 0, mad: 0 });
+function scorecard(F, bestAt, keep = null) {   // 4.9.0: keep(a, b) = only checks whose days a..b it accepts (the gate's measured months)
+  const acc = () => ({ n: 0, p: new Set(), real: 0, guess: 0, err: 0, mad: 0, w: 0 });
   const S = { pretend: { best: acc(), other: acc() }, before: { best: acc(), other: acc() }, after: { best: acc(), other: acc() } };
   const add = (k, r, t, a, b, o) => {
-    const s = speed(F, r, o); if (!s) return;
+    if (keep && !keep(a, b)) return null;
+    const s = speed(F, r, o); if (!s) return null;
     const u = guess(F, r, a, b, o), g = u * s.price, real = r.fn[b + 1] - r.fn[a], z = S[k][bestAt(r, t) ? 'best' : 'other'];
     z.n++; z.p.add(r.productId || r.id); z.real += real; z.guess += g; z.err += Math.abs(g - real); z.mad += poissonMad(u) * s.price;
+    return z;
   };
   const fullRun = (r, a, b) => { for (let i = a; i <= b; i++) if (r.st[i] !== 2) return false; return true; };
   for (const r of F.rows) {
     if (!usableRow(r)) continue;
-    for (let t = Math.max(LOOK, F.n - 300); t + 30 <= F.n; t += 7) if (fullRun(r, t, t + 29)) add('pretend', r, t, t, t + 29, t);
+    let last = -Infinity;   // 4.9.0: windows = checks of this row 30+ days apart (never overlapping), for the gate
+    for (let t = Math.max(LOOK, F.n - 300); t + 30 <= F.n; t += 7) if (fullRun(r, t, t + 29)) { const z = add('pretend', r, t, t, t + 29, t); if (z && t >= last + 30) { z.w++; last = t; } }
     for (const g of r.gaps) {
       if (g.before) continue;
       const t = g.a - 14; if (t >= LOOK && fullRun(r, t, g.a - 1)) add('before', r, g.a, t, g.a - 1, t);
@@ -122,7 +125,7 @@ function scorecard(F, bestAt) {
   const out = {};
   for (const [k, v] of Object.entries(S)) {
     out[k] = {};
-    for (const [grp, z] of Object.entries(v)) out[k][grp] = z.real > 0 ? { n: z.n, products: z.p.size, real: Math.round(z.real), guess: Math.round(z.guess), total: Math.round((z.guess / z.real - 1) * 1e4) / 1e4, miss: Math.round(z.err / z.real * 1e4) / 1e4, floor: z.guess > 0 ? Math.round(z.mad / z.guess * 1e4) / 1e4 : null, ratio: z.guess > 0 ? Math.round(z.real / z.guess * 1e4) / 1e4 : null } : { n: z.n, products: z.p.size };
+    for (const [grp, z] of Object.entries(v)) out[k][grp] = z.real > 0 ? { n: z.n, products: z.p.size, real: Math.round(z.real), guess: Math.round(z.guess), total: Math.round((z.guess / z.real - 1) * 1e4) / 1e4, miss: Math.round(z.err / z.real * 1e4) / 1e4, floor: z.guess > 0 ? Math.round(z.mad / z.guess * 1e4) / 1e4 : null, ratio: z.guess > 0 ? Math.round(z.real / z.guess * 1e4) / 1e4 : null, ...(k === 'pretend' ? { windows: z.w } : {}) } : { n: z.n, products: z.p.size, ...(k === 'pretend' ? { windows: z.w } : {}) };
   }
   return out;
 }
