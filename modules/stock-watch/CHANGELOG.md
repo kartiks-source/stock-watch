@@ -3,6 +3,12 @@
 User-facing changes, newest first. Semver: minor when a number's rule changes or a feature lands, patch for fixes. The version in `package.json` matches the top heading. Versions before 0.9.0 were reconstructed from `docs/DEVLOG.md` on 20 Nov 2026 (no tags existed); dates are the DEVLOG dates. Per DEVLOG, nothing from 0.6.0 on has been deployed yet. Since 1.0.0-rc.1, `/health`, `/status` and the page footer show the version and the build's commit (SW-056); `test/docs.test.js` checks the top heading matches `package.json`.
 
 
+## 4.10.1 · 2026-11-29 · All products: no blank boxes, plain reason
+
+- On All products of a brand where only best sellers can be measured: the headline is short and says whose money it is ("The N best sellers among them missed about ₹X"); the reason the rest has no ₹ is its own line in plain words ("Other products aren’t counted yet: our estimate came out 30% too high when checked against real sales on in-stock days"). The blank "Net sales if in stock" tile and, when every month is best sellers only, the blank If in stock and % of sales columns are gone. A past month blocked by its own check says so instead of today's reason. The 12 months say "in the months we can measure" when some months are left out.
+- The in-stock-days reason reads the same plain way everywhere ("our estimate came out N% too high/low when checked against real sales on in-stock days").
+- No money changes.
+
 ## 4.10.0 · 2026-11-28 · stock alerts, and a rough figure where the count can't be trusted
 
 - Stock alerts for the products the agency watches (this quarter's best sellers and the last 14 days' top 20 by sales): page shows sold out, can be bought again (after two pulls an hour apart), pieces ordered waiting for stock, running low (only where Shopify's count can be trusted), and sold out a week, two weeks, then monthly for top-10 best sellers. A compact Alerts list at the top of Out now; and, when STOCK_ALERT_WEBHOOK_URL is set, one batched message per store for the media buyer or account manager (sold out, with its date, and back, held overnight 22:00–08:00 store time; the rest in a 9 am list; a failed send gets 3 tries over about 5 hours). The first run sends one summary instead of an alert for everything already open. No extra Shopify reads (LOGIC §38, ADR-0020).
