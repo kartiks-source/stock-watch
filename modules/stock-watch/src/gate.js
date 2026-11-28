@@ -32,13 +32,16 @@ function decide(gi, g, page = null) {   // page = the scorecard the page shows (
   if (!p || !(p.products >= T.G1_PRODUCTS) || !(p.windows >= T.G1_WINDOWS) || p.ratio == null) return { show: false, code: 'g1', reason: `too few products to test on in-stock days (${p ? p.products || 0 : 0}, needs ${T.G1_PRODUCTS})` };
   if (p.ratio < T.G1[0] || p.ratio > T.G1[1]) {
     const pp = page && page.pretend && page.pretend[g], total = pp && pp.total != null ? pp.total : 1 / p.ratio - 1;   // the page's own figure (guess ÷ real − 1)
-    return { show: false, code: 'g1', reason: `tested on in-stock days, our method guesses ${pc(Math.abs(total))} ${total > 0 ? 'more' : 'less'} than really sold` };
+    return { show: false, code: 'g1', reason: `our estimate came out ${pc(Math.abs(total))} too ${total > 0 ? 'high' : 'low'} when checked against real sales on in-stock days` };   // 4.10.1: plain words
   }
   const real = ['before', 'after'].map((k) => s[k] && s[k][g]).filter((z) => z && z.products >= T.G2_PRODUCTS && z.n >= T.G2_CHECKS);
   if (!real.length) return { show: false, code: 'g2', reason: 'too few real stock-outs to test yet' };
   if (real.some((z) => !(z.ratio >= T.G2[0] && z.ratio <= T.G2[1]))) return { show: false, code: 'g2', reason: 'around real stock-outs our method is outside its range' };
   return { show: true, code: null, reason: null };
 }
+/** 4.10.1: months locked before 4.10.1 keep their old in-stock-days wording in gate.json; shown in today's words (the file is never rewritten) */
+const OLD_G1 = /^tested on in-stock days, our method guesses (\d+%) (more|less) than really sold$/;
+const plain = (d) => (d && typeof d.reason === 'string' && OLD_G1.test(d.reason) ? { ...d, reason: d.reason.replace(OLD_G1, (_, n, w) => `our estimate came out ${n} too ${w === 'more' ? 'high' : 'low'} when checked against real sales on in-stock days`) } : d);
 const UNMEASURED = { show: false, code: 'unmeasured', reason: 'product sales don’t match the shop’s total this month' };
 
 /**
@@ -54,7 +57,7 @@ function plan(gi, locked = {}, now = null, page = null) {
     if (!m.closed && !e) { months[m.key] = last || today; continue; }   // the open month: never judged on its own
     const measured = e && e.measured != null ? e.measured : m.measured, out = {}, put = {};
     for (const g of ['best', 'other']) {   // 4.9.0: each group's month is locked on its own
-      if (e && e[g]) { out[g] = e[g]; continue; }
+      if (e && e[g]) { out[g] = plain(e[g]); continue; }
       const d = measured ? today[g] : UNMEASURED; out[g] = d;
       if (m.closed && (!measured || final(d))) put[g] = d;
     }

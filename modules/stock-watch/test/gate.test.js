@@ -81,8 +81,8 @@ test('measured months: within ±2% of the shop; judged once at close and locked;
 /* ---------- P3: the outcomes fixed before building ---------- */
 test('P3: brand a best shown, a other can’t (G1); b both can’t (G3); c measured from September, best can’t (G3), other can’t (G4)', () => {
   const a = FX('gate_a.json'), b = FX('gate_b.json'), c = FX('gate_c.json');
-  assert.equal(G.decide(a, 'best').show, true); assert.equal(G.decide(a, 'other').code, 'g1'); assert.match(G.decide(a, 'other').reason, /^tested on in-stock days, our method guesses \d+% more than really sold$/);
-  assert.equal(G.decide(a, 'other', { pretend: { other: { total: 0.2512 } } }).reason, 'tested on in-stock days, our method guesses 25% more than really sold', 'the number is the page’s own');
+  assert.equal(G.decide(a, 'best').show, true); assert.equal(G.decide(a, 'other').code, 'g1'); assert.match(G.decide(a, 'other').reason, /^our estimate came out \d+% too high when checked against real sales on in-stock days$/);
+  assert.equal(G.decide(a, 'other', { pretend: { other: { total: 0.2512 } } }).reason, 'our estimate came out 25% too high when checked against real sales on in-stock days', 'the number is the page’s own');
   assert.equal(G.decide(b, 'best').reason, `Shopify can see stock-outs for ${Math.round(b.seen.best * 100)}% of best-seller sales (needs 80%)`, 'one number on one base');
   assert.equal(G.decide(b, 'best').code, 'g3'); assert.equal(G.decide(b, 'other').code, 'g3'); 
   assert.equal(c.months.find((m) => m.measured).key, '2026-09', 'c: measured from September'); assert.ok(c.months.filter((m) => m.key < '2026-09').every((m) => !m.measured));
@@ -227,3 +227,11 @@ test('plan: each group\'s month is locked on its own: one group short of months 
   finally { G.reset(); scope.useDir(null); }
 });
 
+test('4.10.1: a month locked with the old in-stock-days words is shown in the new words; the file is not rewritten', () => {
+  const locked = { '2026-01': { at: 1, measured: true, gap: 0, best: { show: true, code: null, reason: null }, other: { show: false, code: 'g1', reason: 'tested on in-stock days, our method guesses 25% more than really sold' } } }, before = JSON.stringify(locked);
+  const r = G.plan({ days: 400, months: [{ key: '2026-01', closed: true, measured: true }] }, locked);
+  assert.equal(r.months['2026-01'].other.reason, 'our estimate came out 25% too high when checked against real sales on in-stock days');
+  assert.equal(r.months['2026-01'].other.code, 'g1'); assert.equal(JSON.stringify(locked), before, 'locked entries untouched');
+  const r2 = G.plan({ days: 400, months: [{ key: '2026-01', closed: true, measured: true }] }, { '2026-01': { ...locked['2026-01'], other: { show: false, code: 'g1', reason: 'tested on in-stock days, our method guesses 12% less than really sold' } } });
+  assert.equal(r2.months['2026-01'].other.reason, 'our estimate came out 12% too low when checked against real sales on in-stock days');
+});

@@ -145,9 +145,9 @@ test('exports: the Past months CSV has an empty Missed column', opts, async () =
   await pg.context().close();
 });
 
-test('mixed (best sellers shown, others not): All products says both in one line; rows and empty days stay with "–"; the box only below 100%', opts, async () => {
+test('mixed (best sellers shown, others not): All products: a short headline naming the best sellers, the reason on its own line, no blank tile or columns; rows and empty days stay with "–"; the box only below 100%', opts, async () => {
   scope.run('sammsara-demo', () => {
-    const gate = require('../src/gate'), ok = { show: true, code: null, reason: null }, off = { show: false, code: 'g1', reason: 'tested on in-stock days, our method guesses 30% more than really sold' }, months = {};
+    const gate = require('../src/gate'), ok = { show: true, code: null, reason: null }, off = { show: false, code: 'g1', reason: 'our estimate came out 30% too high when checked against real sales on in-stock days' }, months = {};
     for (let i = 0; i < 15; i++) months[new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() - i, 1)).toISOString().slice(0, 7)] = { at: 1, measured: true, gap: 0, best: ok, other: off };
     fs.writeFileSync(path.join(scope.dir(), 'gate.json'), JSON.stringify({ v: 1, months })); gate.reset(); require('../src/cache').bump();
   });
@@ -155,25 +155,53 @@ test('mixed (best sellers shown, others not): All products says both in one line
     const pg = await page(w, h, '/?store=sammsara-demo', '#view .brand-h h1');
     await pg.click('.scope button[data-scope="all"]'); await pg.waitForFunction(() => /products ran out/.test(document.querySelector('.brand-h h1').textContent));
     const h1 = await pg.innerText('.brand-h h1');
-    assert.match(h1, /Best sellers missed about ₹[\d.,]+(k| lakh)?; other products can’t be measured yet: tested on in-stock days, our method guesses 30% more than really sold\.$/);
-    assert.equal(await pg.$('#gate-why'), null, 'one line, not two');
+    assert.match(h1, /products ran out in .*\. The \d+ best sellers? among them missed about ₹[\d.,]+(k| lakh)?\.$/, 'short headline, whose ₹ it is; the reason is its own line');
+    assert.equal(await pg.innerText('#gate-why'), 'Other products aren’t counted yet: our estimate came out 30% too high when checked against real sales on in-stock days.');
+    assert.equal(await pg.$('#tile-could'), null, 'no blank "if in stock" tile'); assert.equal(await pg.$$eval('#tiles3 .tile3', (e) => e.length), 3);
+    assert.deepEqual(await pg.$$eval('.ptable thead th', (e) => e.map((x) => x.textContent)), ['Month', 'Net sales', 'Missed', 'Ran out'], 'no columns of dashes');
+    assert.match(await pg.innerText('#past p.small'), /^Missed = best sellers only: other products aren’t counted yet\. Open Best sellers to see if in stock and % of sales\./);
+    /* the 12 months say the same */
+    await pg.click('.y12'); await pg.waitForSelector('.y12.on');
+    assert.match(await pg.innerText('.brand-h h1'), /products ran out (in the last 12 months|since .*)\. The \d+ best sellers? among them missed about ₹[\d.,]+(k| lakh| Cr)?( in the months we can measure)?\.$/);
+    assert.match(await pg.innerText('#gate-why'), /^Other products aren’t counted yet: our estimate came out 30% too high/);
+    const hm = (await pg.innerText('.brand-h h1 .lost')).trim(); assert.ok((await pg.innerText('.ptable tr.yr')).includes(hm), `12 months: the headline's ${hm} is the table's`);
+    assert.equal(await pg.$('#tile-could'), null); assert.equal(await pg.$$eval('.ptable thead th', (e) => e.length), 4);
+    await pg.click('.y12'); await pg.waitForFunction(() => !document.querySelector('.y12.on'));
     if (await pg.$('#brand-all')) { await pg.click('#brand-all'); await pg.waitForTimeout(200); }
     const rows = await pg.$$eval('#olist .orow', (r) => r.map((x) => [x.querySelector('.omoney').textContent.trim(), x.querySelectorAll('.dstrip .d').length]));
-    assert.ok(rows.some(([m]) => m === '–') && rows.every(([, d]) => d > 0), `blocked rows kept, with their days and "–": ${JSON.stringify(rows)} ${await pg.innerText('#olist')}`);
-    assert.ok(!/can’t put a price/.test(await pg.innerText('#olist')) || true);
+    assert.ok(rows.some(([m]) => m === 'not counted yet') && rows.every(([m, d]) => d > 0 && m !== '–'), `blocked rows kept, with their days and "not counted yet", never a bare dash: ${JSON.stringify(rows)} ${await pg.innerText('#olist')}`);
     assert.match(await pg.innerText('#tile-now'), /a day \(best sellers only\)|all in stock|products$/);
     assert.ok(!/Shopify can see stock-outs for 100% of sales/.test(await pg.innerText('.brand-h')), 'no box at 100% (here: none read)');
-    assert.match(await pg.innerText('#tile-missed'), /₹[\d.,]+(k| lakh)?\s*best sellers only/); assert.match(await pg.innerText('#tile-could .tv'), /^–$/, 'all products: if in stock can\'t be known');
+    assert.match(await pg.innerText('#tile-missed'), /₹[\d.,]+(k| lakh)?\s*best sellers only/);
     assert.ok((await pg.$$eval('.ptable small.bo', (e) => e.length)) > 0, 'Past months: the best sellers\' ₹, labelled');
     for (const t of await pg.$$eval('.top10 .nm, .zero .nm', (e) => e.map((x) => x.textContent))) assert.ok(!/^[,.]/.test(t.trim()), 'a comma stays with its name');
     /* if in stock is never below net sales wherever it is shown (tiles, Past months, every scope) */
     const num = (t) => { const m = String(t).replace(/,/g, '').match(/₹([\d.]+)\s*(k|lakh|Cr)?/); return m ? +m[1] * ({ k: 1e3, lakh: 1e5, Cr: 1e7 }[m[2]] || 1) : null; };
     for (const sc of ['all', 'best']) {
       await pg.click(`.scope button[data-scope="${sc}"]`); await pg.waitForTimeout(300);
-      const so = num(await pg.innerText('#tile-sold .tv')), co = num(await pg.innerText('#tile-could .tv'));
+      const so = num(await pg.innerText('#tile-sold .tv')), co = (await pg.$('#tile-could')) ? num(await pg.innerText('#tile-could .tv')) : null;
       if (co != null) assert.ok(co >= so - 1, `${sc} tiles: if in stock ${co} ≥ net sales ${so}`);
       for (const [a2, c2] of await pg.$$eval('.ptable tbody tr', (r) => r.map((x) => [x.children[1].textContent, x.children[3].textContent]))) { const A2 = num(a2), C2 = num(c2); if (A2 != null && C2 != null) assert.ok(C2 >= A2 - 1, `${sc} past months: ${c2} ≥ ${a2}`); }
     }
+    assert.equal(await sideways(pg), 0, `${w}`); assert.deepEqual(pg.errors, []);
+    await pg.context().close();
+  }
+});
+
+test('4.10.1: some months count every product, some best sellers only: the columns stay, one line says why a month has none; a past month shut by its own lock says so', opts, async () => {
+  scope.run('sammsara-demo', () => {
+    const gate = require('../src/gate'), ok = { show: true, code: null, reason: null }, months = {};
+    for (let i = 0; i < 15; i++) months[new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() - i, 1)).toISOString().slice(0, 7)] = { at: 1, measured: true, gap: 0, best: ok, other: i >= 1 && i <= 3 ? { show: false, code: 'g1', reason: 'x' } : ok };
+    fs.writeFileSync(path.join(scope.dir(), 'gate.json'), JSON.stringify({ v: 1, months })); gate.reset(); require('../src/cache').bump();
+  });
+  for (const [w, h] of SIZES) {
+    const pg = await page(w, h, '/?store=sammsara-demo', '#view .brand-h h1');
+    await pg.click('.scope button[data-scope="all"]'); await pg.waitForFunction(() => /products ran out/.test(document.querySelector('.brand-h h1').textContent));
+    assert.ok(await pg.$('.ptable small.bo'), `mixed months: some rows best sellers only ${await pg.innerText('#past')}`);
+    assert.ok((await pg.$$eval('.ptable thead th', (e) => e.map((x) => x.textContent))).includes('% of sales'), 'mixed: columns stay');
+    assert.match(await pg.innerText('#past p.small'), /“Best sellers only” months leave If in stock and % blank: other products aren’t counted those months\./);
+    const k = await pg.$eval('.ptable tbody tr:has(small.bo)', (r) => r.dataset.month); await pg.click(`.ptable tbody tr[data-month="${k}"]`); await pg.waitForFunction((x) => document.querySelector(`.ptable tr.on[data-month="${x}"]`), k);
+    assert.equal(await pg.innerText('#gate-why'), 'Other products aren’t counted for this month: x.', 'a closed month says its own locked reason, not today’s');
     assert.equal(await sideways(pg), 0, `${w}`); assert.deepEqual(pg.errors, []);
     await pg.context().close();
   }
