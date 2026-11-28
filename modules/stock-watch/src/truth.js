@@ -89,6 +89,29 @@ function scoreOf(F, yb, first, bestAt) {
     health: { rowsVsShop: shop > 0 ? Math.round((rows / shop - 1) * 1e4) / 1e4 : null, unsureShare: rows > 0 ? Math.round(unsure / rows * 1e4) / 1e4 : 0 } };
 }
 
+/**
+ * 4.9.0 (LOGIC §36): the gate's inputs, worked out on the same facts as the money (which they never change).
+ *   months[]  { key, shop ₹, rows ₹ (every product row), gap = rows ÷ shop − 1, closed, measured }: a closed month is measured when its
+ *             product sales are within ±2% of the shop's; measured = the locked answers (src/gate.js) where given, else this one
+ *   seen      { best, other }: the share of the group's sales, over the measured months, on rows whose stock-outs Shopify can see (4.8.0 'ok')
+ *   score     the scorecard on the measured months only (a check counts when its first and last day are in measured months)
+ *   days      days of record
+ */
+const GAP = 0.02;
+function gateInOf(F, y, gm, first, locked, onList) {
+  const months = gm.map((m) => { const gap = m.shop > 0 ? m.rows / m.shop - 1 : null; return { key: m.key, shop: Math.round(m.shop), rows: Math.round(m.rows), gap: gap == null ? null : r4(gap), closed: m.over,
+    measured: locked && Object.hasOwn(locked, m.key) ? !!locked[m.key] : !!(m.over && gap != null && Math.abs(gap) <= GAP) }; });
+  const meas = new Set(months.filter((m) => m.measured).map((m) => m.key)), at = new Map(gm.map((m) => [m.key, m]));
+  const tot = { best: 0, other: 0 }, ok = { best: 0, other: 0 };
+  for (const r of F.rows) {
+    const seen = A.stockSeenOf({ always: r.alwaysNow, unsure: r.unsure, ...A.seenOf(y, r.id, F.keys[first], F.keys[F.n - 1]) }) === 'ok';
+    for (const k of meas) { const m = at.get(k); let v = 0; for (let i = m.a; i <= m.b; i++) v += r.net[i]; if (!v) continue; const g = onList(k, r.id) ? 'best' : 'other'; tot[g] += v; if (seen) ok[g] += v; }
+  }
+  const monthOf = (i) => F.keys[Math.min(i, F.n - 1)].slice(0, 7);
+  const score = M.scorecard(F, F.bestAt, (a, b) => meas.has(monthOf(a)) && meas.has(monthOf(b)));
+  return { days: F.n, months, seen: { best: tot.best > 0 ? r4(ok.best / tot.best) : null, other: tot.other > 0 ? r4(ok.other / tot.other) : null }, score };
+}
+
 /* ---------- the report ---------- */
 const MONTHS = 12, GRACE = 3;
 const monthBack = (m, n) => { const t = new Date(Date.UTC(+m.slice(0, 4), +m.slice(5, 7) - 1 - n, 1)); return t.toISOString().slice(0, 7); };
@@ -123,7 +146,7 @@ function report(y, catalog, opts = {}) {
   const cur = listOf(F.keys[F.n - 1]), best = cur.map;
   const T = M.tests(F); for (const t of T) t.best = listOf(F.keys[t.o]).map.has(t.id);
   const gb = T.filter((t) => t.best), go = T.filter((t) => !t.best), range = M.ranger({ best: gb, other: go });
-  const inM = new Set(monthKeys), first = F.at.get(`${monthKeys[0]}-01`), months = [], rowsM = new Map();   // rowsM: id → month → cell
+  const inM = new Set(monthKeys), first = F.at.get(`${monthKeys[0]}-01`), months = [], rowsM = new Map(), gm = [];   // rowsM: id → month → cell
   const cellOf = (id, m) => { if (!rowsM.has(id)) rowsM.set(id, {}); const x = rowsM.get(id); return x[m] || (x[m] = { empty: 0, lost: 0, later: 0, units: 0, best: false, parts: [] }); };
   const pr = (p) => ({ id: p.id, lost: p.lost || 0, units: p.units || 0, price: p.price || 0, best: p.best });
   const rgOf = (parts) => { const u = parts.filter((p) => p.lost > 0); const z = u.length >= MIN_RANGE ? range(u.map(pr)) : null; return { n: u.length, low: z ? Math.round(z.low) : null, high: z ? Math.round(z.high) : null }; };
@@ -143,6 +166,7 @@ function report(y, catalog, opts = {}) {
       if (over) lock.months[m] = L;
     }
     Mo.closed = !!led.months[m] || over; Mo.lockedAt = L.at;
+    { let v = 0; for (const r of F.rows) for (let i = a; i <= b; i++) v += r.net[i]; gm.push({ key: m, a, b, over, shop: Mo.sold, rows: v }); }   // 4.9.0: the gate's month check (products against the shop)
     for (const p of L.parts) { const x = cellOf(p.id, m); x.empty += p.empty; x.best = x.best || !!p.best; x.parts.push(p); if (p.lost != null) { x.lost += p.lost; x.later += p.laterLost; x.units += p.units; } }
     for (const [id, c] of rowsM) if (c[m]) { const o = list.map.get(id); c[m].rank = o ? o.rank : null; }   // 4.2.0: rank on that month's list (screen only)
     Object.defineProperty(Mo, 'ids', { value: list.map, enumerable: false }); Mo.listN = list.map.size;   // 4.2.0: that month's best-seller list (Y in "X of Y")
@@ -171,6 +195,7 @@ function report(y, catalog, opts = {}) {
   const openGap = new Set(); for (const r of F.rows) for (const g of r.gaps) if (g.ended !== 'back') openGap.add(`${r.id}|${F.keys[g.a]}`);   // not back yet, or off the website: no comeback to check against
   const onLists = new Set(months.flatMap((m) => [...listOf(m.from).map.keys()]));
   const yr = (k) => { const l = months.flatMap((m) => (k === 'best' ? m.parts.filter((p) => p.best) : m.parts)); return { lost: Math.round(sum(l.map((p) => p.lost || 0))), later: Math.round(sum(l.map((p) => p.laterLost || 0))), empty: sum(l.map((p) => p.empty)), noMoney: sum(l.filter((p) => p.no).map((p) => p.empty)), ran: new Set(l.map((p) => p.id)).size, open: Math.round(sum(l.filter((p) => openGap.has(`${p.id}|${p.start}`)).map((p) => p.lost || 0))), ...rgOf(l) }; };
+  const gateIn = gateInOf(F, y, gm, first, opts.measured || null, (m, id) => listOf(`${m}-01`).map.has(id));   // 4.9.0 (LOGIC §36): what the gate needs; money unchanged
   const yb = yr('best'), ya = yr('all'), outRows = rows.filter((r) => r.out), sold = Math.round(sum(months.map((m) => m.sold))), bestSold = Math.round(sum(months.map((m) => m.bestSold)));
   for (const m of months) { m.sold = Math.round(m.sold); m.bestSold = Math.round(m.bestSold); for (const k of ['best', 'all']) for (const f of ['lost', 'later']) m[k][f] = Math.round(m[k][f]); delete m.parts; }
   const set = (k, l) => ({ back: biasOut(M.bias(l.filter((t) => t.kind === 'back'))), replay: biasOut(M.bias(l.filter((t) => t.kind === 'replay'))) });
@@ -181,7 +206,7 @@ function report(y, catalog, opts = {}) {
     best: { quarter: q, from: cur.from, to: cur.to, n: best.size }, rows,
     proof: { all: set('all', T), best: set('best', gb), other: set('other', go), tests: T.length },
     score: scoreOf(F, yb, first, (r, t) => listOf(F.keys[Math.min(t, F.n - 1)]).map.has(r.id)),
-    lock: Object.keys(lock.lists).length || Object.keys(lock.months).length ? lock : null,
+    lock: Object.keys(lock.lists).length || Object.keys(lock.months).length ? lock : null, gateIn,
   };
 }
 

@@ -43,13 +43,17 @@
   /* ---------- formatting ---------- */
   const inr = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 });
   const money = (x) => {
+    if (x === null) return '–';   // 4.9.0 (§36): ₹ withheld on the server (can't be measured yet)
     if (AGENCY && window.SW_BRAND) return SW_BRAND.rs(x);   // 4.2.0: the agency's pages say ₹ one way: ₹16k, ₹1.1 lakh (the home page's)
     const v = Math.round(+x || 0), a = Math.abs(v);
     if (a >= 1e7) return `₹${(v / 1e7).toFixed(2)} Cr`;
     if (a >= 1e5) return `₹${(v / 1e5).toFixed(2)} L`;
     return `₹${inr.format(v)}`;
   };
-  const moneyFull = (x) => `₹${inr.format(Math.round(+x || 0))}`;
+  /* 4.9.0 (LOGIC §36): the server withholds missed ₹ for groups that can't be measured (totals.withheld 'all' | 'part') */
+  const withheldAll = () => !!(state.report && state.report.totals && state.report.totals.withheld === 'all');
+  const missedPart = (v) => (withheldAll() ? '<span class="muted">missed sales can’t be measured yet</span>' : `<span class="lostv">${window.SW_BRAND ? SW_BRAND.rs(v) : money(v)} missed</span>${state.report && state.report.totals && state.report.totals.withheld ? ' <span class="muted">(products we can measure)</span>' : ''}`);
+  const moneyFull = (x) => (x === null ? '–' : `₹${inr.format(Math.round(+x || 0))}`);
   const n1 = (x) => (x == null ? '–' : (Math.round(x * 10) / 10).toLocaleString('en-IN'));
   /** Sales rate in words people use: "5 a day", "3 a week", "1 every 2 weeks" (the maths keeps the exact rate, LOGIC §3). */
   const rate = (x) => {
@@ -793,7 +797,7 @@
     /* final r2 M5: phone cards sorted by ₹ lost (every tab but Pause / Push / Slow) put ₹ lost top-right, status in the facts */
     const so = state.sort.products, lossSort = !['pause', 'push', 'slow'].includes(f) && (!so || so.k === 'lost');
     return `
-      <section class="headline"><h1>${f === 'out' ? `${inr.format(rows.length)} ${bestOnly() ? 'best sellers' : 'products'} out now` : f === 'pause' ? `Pause ${AGENCY ? 'ads' : 'promotion'} on ${inr.format(rows.length)} products` : f === 'push' ? `${inr.format(rows.length)} overstocked products` : bestOnly() ? 'Best sellers' : 'All products'}</h1>${scopeLine()}${BUCKET[f] ? `${bucketLine(f, rows)}<p>${inr.format(rows.length)} shown · <span class="nw">${money(tot.sold)} sold</span> · ${inr.format(tot.stock)} pcs in stock</p>` : `<p class="m-hide">${inr.format(rows.length)} shown · <span class="nw">${money(tot.sold)} ${AGENCY ? 'net sales' : 'sold'}</span> · <span class="lostv">${window.SW_BRAND ? SW_BRAND.rs(tot.lost) : money(tot.lost)} missed</span> · ${inr.format(tot.stock)} pcs in stock</p>${lostSub(tot, 'products')}`}
+      <section class="headline"><h1>${f === 'out' ? `${inr.format(rows.length)} ${bestOnly() ? 'best sellers' : 'products'} out now` : f === 'pause' ? `Pause ${AGENCY ? 'ads' : 'promotion'} on ${inr.format(rows.length)} products` : f === 'push' ? `${inr.format(rows.length)} overstocked products` : bestOnly() ? 'Best sellers' : 'All products'}</h1>${scopeLine()}${BUCKET[f] ? `${bucketLine(f, rows)}<p>${inr.format(rows.length)} shown · <span class="nw">${money(tot.sold)} sold</span> · ${inr.format(tot.stock)} pcs in stock</p>` : `<p class="m-hide">${inr.format(rows.length)} shown · <span class="nw">${money(tot.sold)} ${AGENCY ? 'net sales' : 'sold'}</span> · ${missedPart(tot.lost)} · ${inr.format(tot.stock)} pcs in stock</p>${lostSub(tot, 'products')}`}
         <span class="hfind">${viewSelect()}<input class="search" id="q-products" placeholder="Search or paste a list…" title="Search name, SKU or category, or paste a list of SKUs / names / variant IDs" value="${esc(state.q.products)}">${window.SW_LISTS ? SW_LISTS.pick(state.q.products, { canEdit: !viewOnly(), rerender: () => { if (state.view === 'products') render(); } }) : ''}</span></section>
       <div class="toolbar"><div class="chips">${groupChip()}${productTabs(f).map(([k, l]) => `<button class="chip ${f === k ? 'on' : ''}" data-filter-products="${k}"${MKT_TIP[k] ? ` title="${esc(MKT_TIP[k])}"` : ''}>${l}<span class="c">${countIn(inType, k)}</span></button>`).join('')}
         <select class="chip sel ${moreOn ? 'on' : ''}" id="f-more" aria-label="More filters"><option value="">More…</option>${productMore(f).map(([k, l]) => `<option value="${k}" ${f === k ? 'selected' : ''}>${l} (${countIn(inType, k)})</option>`).join('')}</select></div>
@@ -864,7 +868,7 @@
     const allBtn = state.allColl ? '<button class="chip on" id="g-all">Showing all-products collections<span aria-hidden="true">×</span></button>'
       : d.hidden.length ? `<button class="chip" id="g-all" title="Collections holding 80% or more of products are hidden">Show ${d.hidden.length === 1 ? `“${esc(d.hidden[0].label)}”` : `${d.hidden.length} all-products collections`}</button>` : '';
     const sub = `${inr.format(rows.length)} ${LENS_MANY[lens]}`;   // overlap lenses: no grand total, only the footnote
-    return `${head(d.overlap ? sub : AGENCY ? `${sub} · <span class="nw">${money(t.sold)} net sales</span> · <span class="lostv">${money(t.lost)} missed</span> · ${money(t.sold + t.lost)} if in stock` : `${sub} · <b>${inr.format(t.needOrder)}</b> to order today · <span class="nw">${money(t.sold)} sold</span> · <span class="lostv">${money(t.lost)} lost</span>`)}
+    return `${head(d.overlap ? sub : AGENCY ? `${sub} · <span class="nw">${money(t.sold)} net sales</span> · ${missedPart(t.lost)}${withheldAll() ? '' : ` · ${money(t.sold + t.lost)} if in stock`}` : `${sub} · <b>${inr.format(t.needOrder)}</b> to order today · <span class="nw">${money(t.sold)} sold</span> · <span class="lostv">${money(t.lost)} lost</span>`)}
       ${allBtn ? `<div class="toolbar"><div class="chips">${allBtn}</div></div>` : ''}
       <div class="groups">${table('groups', GROUP_COLS(lens, state.report.totals.hasCost), rows, 'Nothing to group yet.', (g) => `
         <header><h3><span class="pname">${esc(g.label)}</span></h3>${mspark(g)}<div class="mq"><b class="lostv">${money(g.lost)}</b><small>${AGENCY ? 'missed' : 'sales lost'}</small></div></header>

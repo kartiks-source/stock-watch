@@ -3,6 +3,17 @@
 User-facing changes, newest first. Semver: minor when a number's rule changes or a feature lands, patch for fixes. The version in `package.json` matches the top heading. Versions before 0.9.0 were reconstructed from `docs/DEVLOG.md` on 20 Nov 2026 (no tags existed); dates are the DEVLOG dates. Per DEVLOG, nothing from 0.6.0 on has been deployed yet. Since 1.0.0-rc.1, `/health`, `/status` and the page footer show the version and the build's commit (SW-056); `test/docs.test.js` checks the top heading matches `package.json`.
 
 
+## 4.9.0 · 2026-11-28 · show missed sales only where they can be measured
+
+- Each brand's best sellers and other products show missed sales only when Shopify's data can carry them: Shopify sees the stock-outs for 80%+ of their sales, at least 3 full months where product sales match the shop's total, the estimate within 15% on normal days and within 1.00–1.30× around real stock-outs. Otherwise every page says "Missed sales can’t be measured yet" with the reason in one line, and the ₹ is left out on the server: home and tiles, Empty right now, Out now, All products and groups, the product panel and Why this number, Ads, CSV exports, API v1, the digest and the weekly review. The money is still worked out and locked; it is only not shown. Each month's decision is locked when the month closes.
+- A daily stock-data check (3 Shopify reads a day): for each order channel, whether its sales lower Shopify's stock; the home page says "Shopify can see stock-outs for X% of sales" and names channels whose orders don't lower the stock count.
+- The product panel says "Page showed sold out on N of M days recorded (since …)" beside the day calendar, for products that stop selling at 0 (from each stock pull; no extra reads).
+- Out now and the product panel say "N pieces ordered, waiting for stock" ("at least N" for a product stocked at more than 5 locations) when orders wait for stock that isn't there (stop-at-0 products; the same read).
+- A product that can't be measured shows no ₹ and nothing to work one out (no ₹ a day, no pieces missed); its days sold out, pieces sold and pace in pieces stay. A brand that shows best sellers but not other products says so in one line on All products, and keeps every product's empty days.
+- The digest, weekly review, groups and the reorder CSV take off only the blocked products' own ₹ and say which group their totals hold ("on best sellers only").
+- A month short only of months (fewer than 3) is judged again later, not locked blank; each group's month is locked on its own. On All products of a brand where only best sellers can be measured, the tiles and Past months show their ₹, labelled best sellers only.
+- No money changes (LOGIC §36).
+
 ## 4.8.0 · 2026-11-27 · when Shopify can't see a stock-out
 
 - The drawer says when Shopify's stock log can't show a product's stock-outs: "Shopify’s stock count didn’t change on most days this sold (X of Y pieces), so its stock line and days out may be wrong." For these products and those set to keep selling at 0: On the shelf, Missed sales and Net sales if in stock read "not known"; Sells is the plain 12-month average ("329 sold in the 12 months"); the day calendar is hidden; Ran out keeps its days with "may be wrong", or says "can’t be seen in Shopify" when there are none, as do the story, Why this number and Every stock-out. A keep-selling best seller no longer reads "It hardly sold" / "no sales"; its last days say "Keeps selling at 0 in Shopify · sells about N a day (12-month average)" in place of "No sales lately".

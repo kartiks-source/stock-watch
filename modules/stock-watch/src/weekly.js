@@ -59,6 +59,9 @@ const calcOf = (d) => [engine.CALC_VERSION, 'loss-1.5.0', (d.shopify && d.shopif
 /* 1.4.0 (LOGIC §21): the 12-month pace for long stock-outs' ₹ lost, from server.js (null without Shopify's 12 months) */
 let lossPaceFn = () => null, lossPaceKey = () => '';
 function useLossPace(fn, key) { lossPaceFn = fn; lossPaceKey = key || (() => ''); }
+let stripFn = (r) => r;   // 4.9.0 (LOGIC §36): server.js takes the ₹ out of groups that can't be measured
+function useStrip(fn, read = null) { stripFn = fn || ((r) => r); readFn = read || ((x) => x); }
+let readFn = (days) => days;   // and the snapshots taken before: their ₹ withheld when read
 /** Calc changed → forget the last BACKFILL_DAYS days (whatever took them) so missing() takes them again. True if changed. */
 function rebase(f, d, now = Date.now()) {
   const c = calcOf(d);
@@ -88,12 +91,12 @@ function compute(d, key, oo = {}, at = Date.now()) {
   const off = TZ.zoneOf(d.settings), t0 = startOf(key, off), t1 = endOf(key, off);
   const rows = period.asOf(d.stock, d.orders, t1);
   const onOrder = Object.fromEntries(Object.entries(oo || {}).filter(([, v]) => v && +v.at <= t1));
-  const r = engine.report(rows.stock, rows.orders, d.settings, { now: t1, from: t0, catalog: catalogAt(d.catalog, t1), onOrder, weekSales: weeks.forReport(d.shopify), ...(lossPaceFn(d) || {}) });
+  const r = stripFn(engine.report(rows.stock, rows.orders, d.settings, { now: t1, from: t0, catalog: catalogAt(d.catalog, t1), onOrder, weekSales: weeks.forReport(d.shopify), ...(lossPaceFn(d) || {}) }), d);
   const t = r.totals;
   /* L6 (1.3.0): movers on the headline's part (lostCounted), the same ₹ as the weekly total; estimates never show as movers */
   const lostBy = Object.fromEntries(r.products.filter((p) => p.lostCounted > 0).sort((a, b) => b.lostCounted - a.lostCounted).slice(0, TOP_LOST).map((p) => [String(p.id), p.lostCounted]));
   return {
-    at, src: 'day', sold: t.sold, lost: t.lost, lostProfit: t.lostProfit, ranOut: r.stockouts.filter((s) => !s.notSelling && s.start >= t0 && s.start < t1).length,
+    at, src: 'day', sold: t.sold, lost: t.lost, lostProfit: t.lostProfit, ...(t.only ? { only: t.only } : {}), ranOut: r.stockouts.filter((s) => !s.notSelling && s.start >= t0 && s.start < t1).length,
     stillOut: t.stillOut, excessValue: t.excessValue, toReorder: t.orderToday + t.orderWeek, orderToday: t.orderToday,
     orderTodayValue: r.reorder.filter((p) => TODAY.includes(p.status)).reduce((s, p) => s + p.orderValue, 0), lostBy,
   };
@@ -180,6 +183,7 @@ function summary(days, today, names = () => null) {
       }
     }
     o.sold = list.reduce((s, k) => s + (+days[k].sold || 0), 0);
+    const only = list.map((k) => days[k].only).find(Boolean); if (only) o.only = only;   // 4.9.0 (LOGIC §36): ₹ of one group only (the other can't be measured)
     return o;
   };
   const tw = total(thisDays), lw = total(prevDays);
@@ -208,7 +212,7 @@ function nameMap(d) {
 /** The current store's review, as of now. */
 function current(now = Date.now()) {
   const d = store.load(), f = file();
-  return summary(f.days, dayKey(now, TZ.zoneOf(d.settings)), nameMap(d));
+  return summary(readFn(f.days, d), dayKey(now, TZ.zoneOf(d.settings)), nameMap(d));
 }
 
 const money = (x) => {
@@ -221,6 +225,9 @@ const money = (x) => {
 function digestLine(s) {
   if (!s || !s.ready || !s.thisWeek || !s.lastWeek) return null;
   const a = s.thisWeek, b = s.lastWeek;
+  const grp = a.only === 'best' ? ' on best sellers only' : a.only === 'other' ? ' on other products only' : '';
+  if (grp && a.lost != null && b.lost != null) return `This week: ${money(a.lost)} lost to stock-outs${grp} (last week ${money(b.lost)}) · ${a.ranOut} stock-out${a.ranOut === 1 ? '' : 's'} (${b.ranOut} the week before).`;
+  if (a.lost == null || b.lost == null) return `This week: missed sales can’t be measured yet · ${a.ranOut} stock-out${a.ranOut === 1 ? '' : 's'} (${b.ranOut} the week before).`;   // 4.9.0 (LOGIC §36)
   const lost = a.lost === b.lost ? `${money(a.lost)} lost to stock-outs, same as last week`
     : `${money(a.lost)} lost to stock-outs, ${a.lost > b.lost ? 'up' : 'down'} from ${money(b.lost)} last week`;
   return `This week: ${lost} · ${a.ranOut} stock-out${a.ranOut === 1 ? '' : 's'} (${b.ranOut} the week before).`;
@@ -234,5 +241,5 @@ async function handle(req, url) {
   return { code: 200, body: { ok: true, ...current() } };
 }
 
-module.exports = { useLossPace, compute, missing, catchUp, calcOf, rebase, clear, summary, current, digestLine, handle, catalogAt, nameMap, METRICS, KEEP_DAYS, BACKFILL_DAYS,
+module.exports = { useLossPace, useStrip, compute, missing, catchUp, calcOf, rebase, clear, summary, current, digestLine, handle, catalogAt, nameMap, METRICS, KEEP_DAYS, BACKFILL_DAYS,
   FILE_NAME: box.name, all: () => box.read(), reset: box.reset };

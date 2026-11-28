@@ -172,6 +172,9 @@ test('the rows held (demo): the same home fields — strip, days to refill, the 
     scope.run('sammsara-demo', () => {
       const ids = [...new Set(store2.load().stock.map((r) => String(r.variantId)))].slice(0, rowsOf().length), mine = rowsOf().map((r, i) => ({ ...r, id: ids[i] }));
       const { y } = shopY(mine); year.save({ ...y, v: year.VERSION, zone: 'UTC', days: 400, at: Date.now(), ok: true, done: true });
+      /* 4.9.0 (§36): the gate passed for every month of this made-up record (locked so), so its ₹ show and can be compared */
+      const ok = { show: true, code: null, reason: null }, months = {}; for (let i = 0; i < 15; i++) { const k = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() - i, 1)).toISOString().slice(0, 7); months[k] = { at: 1, measured: true, gap: 0, best: ok, other: ok }; }
+      require('../src/gate').lock(months);
     });
     const b2 = await (await fetch(`${base}/api/brand${q}`)).json(); assert.equal(b2.basis, 'shopify'); assert.ok(b2.rule);
     const M = b2.months.find((m) => m.key === '2026-10'), range = `${M.from}..${M.to}`;

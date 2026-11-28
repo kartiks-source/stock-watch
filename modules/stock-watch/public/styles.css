@@ -1313,3 +1313,6 @@ html.agency .scope button { white-space: nowrap; }   /* 4.2.0: "Best sellers" on
 /* 4.8.0 (LOGIC §35): "N of them: Shopify's stock count is unreliable": in the headline on wide screens, its own line on phones */
 .brand-h p.cant-ph { display: none; margin: 0; color: var(--ink-2); }
 @media (max-width: 760px) { .brand-h h1 .cant { display: none; } .brand-h p.cant-ph { display: block; } }
+span.linkbtn.nm { display: inline; }   /* the name and its punctuation are one inline element: no lone "," or "." at 390 */
+.ptable small.bo { display: block; font-size: 11px; font-weight: 400; }
+

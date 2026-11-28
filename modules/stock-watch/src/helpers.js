@@ -272,6 +272,6 @@ const csvText = (lines, cell = csvCell) => '﻿' + lines.map((l) => l.map(cell).
 const fileDate = (now, zone = TZ.DEFAULT_ZONE) => localDay(now, zone);
 
 module.exports = {
-  NOT_RESTOCKED_WHY, notRestockedWhy, ALLOCATION_STATUS, allocationWhy, weeksText, money, dayName, dateShort, statusLabel, tabOf, why, mktList, backIn, mktSort, decideKind, salesChanged, DECIDE_CHANGE, DECIDE_FLOOR, DECISIONS,
+  counted, NOT_RESTOCKED_WHY, notRestockedWhy, ALLOCATION_STATUS, allocationWhy, weeksText, money, dayName, dateShort, statusLabel, tabOf, why, mktList, backIn, mktSort, decideKind, salesChanged, DECIDE_CHANGE, DECIDE_FLOOR, DECISIONS,
   enrich, enrichDetail, vendorMap, reorderRows, onOrderRows, onOrderSummary, poLines, PO_HEAD, csvCell, csvText, fileDate,
 };

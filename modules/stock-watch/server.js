@@ -61,7 +61,7 @@ const zlib = require('node:zlib');
 const links = require('./src/links');       // 1.4.0: product image, Shopify admin and website links (LOGIC §19)
 const year = require('./src/year');         // 1.4.0: 12 months of daily sales + stock from ShopifyQL (LOGIC §20)
 const sell = require('./src/sell');         // 1.4.0: best sellers now, push / pause ads (LOGIC §23)
-const truth = require('./src/truth'), screen = require('./src/screen'), ledger = require('./src/ledger'), policy = require('./src/policy');   // 2.0.0: RULE.md
+const truth = require('./src/truth'), screen = require('./src/screen'), ledger = require('./src/ledger'), policy = require('./src/policy'), gate = require('./src/gate'), availability = require('./src/availability'), health = require('./src/health');   // 2.0.0: RULE.md
 const closed = require('./src/closed');     // 1.4.6: closed months keep the ₹ they closed with
 const status = require('./src/status');     // 1.4.7: active / draft / archived, and when
 const agency = require('./src/agency');     // 1.4.0: the brand report: best sellers out of stock, month by month (LOGIC §20–§22)
@@ -318,11 +318,17 @@ function truthOf(d, shop = null) {
   const t = cache.memo('truth', '', 5 * 60e3, () => {
     const b = brandInputs(d), o = brandOptsOf(d), keep = b.basis === 'shopify' && !!(b.y && b.y.done);
     if (b.basis !== 'shopify') return { ok: false, on: false, basis: b.basis };
-    const r = truth.report(b.y, b.cat, { dayOf: o.dayOf, firstSeenDay: o.firstSeenDay, offOf: o.offOf, knownEnd: o.knownEnd, policy: o.policy, now: Date.now(), ledger: keep ? ledger.get(truth.RULE) : null });
+    const L = gate.locked(), measured = Object.fromEntries(Object.entries(L).map(([k, e]) => [k, !!e.measured]));   // 4.9.0 (§36): months already judged keep their answer
+    const r = truth.report(b.y, b.cat, { dayOf: o.dayOf, firstSeenDay: o.firstSeenDay, offOf: o.offOf, knownEnd: o.knownEnd, policy: o.policy, measured, now: Date.now(), ledger: keep ? ledger.get(truth.RULE) : null });
     if (r.ok && keep && r.lock && !readOnly()) { const n = ledger.add(truth.RULE, r.lock); if (n) console.log(`ledger: locked ${[...n.lists.map((k) => `list ${k}`), ...n.months].join(', ')} (rule ${truth.RULE})`); }
     delete r.lock;
-    if (r.ok) status.annotate(r.rows, b.cat);
-    return { ...r, basis: b.basis, on: true };
+    if (!r.ok) return { ...r, basis: b.basis, on: true };
+    status.annotate(r.rows, b.cat);
+    /* 4.9.0 (§36): the gate: each closed month judged once and locked in gate.json; the ₹ of a group that can't be measured is withheld
+       here, so every page, export and message built from this report shows none (the ledger keeps it) */
+    const P = gate.plan(r.gateIn, L, Date.now(), r.score);   // r.score: the reason's number is the page's own
+    if (keep && !readOnly()) { const n = gate.lock(P.add); if (n.length) console.log(`gate: locked ${n.join(', ')}`); }
+    return { ...gate.withhold(r, P.months), basis: b.basis, on: true };
   });
   if (t.ok && shop && !t.linked) { links.annotate(t.rows, d.catalog, shop); t.linked = true; }
   return t;
@@ -333,7 +339,15 @@ function oneMoney(d, r, only = false, span = null) {
   const dayOf = (x) => TZ.dayKey(x, TZ.zoneOf(d.settings));
   if (span && span.to) r.toKey = span.to;   // 4.2.0: the period's own last day comes from the period, so no route can forget it
   const end = t.ok ? t.span.to : dayOf(Date.now()), to = r.toKey && r.toKey < end ? r.toKey : end;   // 4.1.0: a Custom period ends on its own last day
-  return screen.period(r, t, { y: brandInputs(d).y, only, from: dayOf(r.from), to, bestSet: only ? bestIdsFor(d, dayOf(r.from), to) : null });
+  screen.period(r, t, { y: brandInputs(d).y, only, from: dayOf(r.from), to, bestSet: only ? bestIdsFor(d, dayOf(r.from), to) : null });
+  return t.ok ? gate.stripReport(r, gate.offOf(t), { daily: false }) : r;   // 4.9.0 (§36): the days already come from the withheld report
+}
+/** 4.9.0 (§36): take the ₹ out of a report from the rows held (digest, weekly snapshot, CSV, month groups) for groups that can't be measured. */
+function gated(d, r) {
+  const t = truthOf(d); if (!(t.on && t.ok)) return r;
+  gate.stripReport(r, gate.offOf(t));
+  const n = t.gate.now; if (r.totals && r.totals.withheld === 'part') r.totals.only = n.best.show ? 'best' : n.other.show ? 'other' : null;   // what the totals still hold
+  return r;
 }
 /** 4.2.0: the Best sellers of a period = the best-seller lists of the months it touches (each month uses its own quarter's list), so
  *  All products shows the same ₹ as the home page for the same dates. Not the 12 months' rule (no truth): the one set. */
@@ -364,6 +378,7 @@ function lossMap(r) {
   return { pace, price };
 }
 
+weekly.useStrip((r, d) => gated(d, r), (days, d) => gate.readSnapshots(days, truthOf(d)));   // 4.9.0 (§36): snapshots carry no ₹ for groups that can't be measured
 weekly.useLossPace((d) => ({ ...lossOpts(lossPaceOf(scope.dir(), d)), bestIds: bestIdsOf(d) }), () => { const y = year.load(); return y && y.anchor ? 'y1' : ''; });   // snapshots use the same ₹ lost; retaken once the 12 months arrive
 
 /** SW-040: each variant's supplier and terms for the current store (src/supplier-rules.js resolve). */
@@ -447,6 +462,8 @@ async function pullOne(id) {
     const stock = store.add('stock', s.rows, 'shopify');
     store.setCatalog(s.catalog, started);   // current stock + attributes, replaced whole (SW-002)
     try { const fl = policy.save(s.policy, TZ.dayKey(started, TZ.zoneOf(store.load().settings))); if (fl.length) log.info('keep-selling history', { store: id, changed: fl.length }); } catch (e) { console.warn('policy:', e.message); }   // 4.8.0 (§35): only after a complete stock read
+    if (s.manyLocations) console.warn(`stock: ${s.manyLocations} variants are stocked at more than ${shopify.LEVELS} locations; pieces waiting counts the first ${shopify.LEVELS} only (shown as "at least")`);   // 4.9.0 (§36)
+    try { availability.save(s.avail, TZ.dayKey(started, TZ.zoneOf(store.load().settings))); } catch (e) { console.warn('availability:', e.message); }   // 4.9.0 (§36): page closed, the same read
     if (s.shop) store.setShopify({ shopInfo: s.shop });   // 1.4.0: shop domain + website address for product links
     Object.assign(run, { stock, phase: 'orders', notes: runs.stockNotes(s.excluded) });
     store.setShopify({ lastQty: s.lastQty });
@@ -471,6 +488,7 @@ async function pullOne(id) {
     if (history.due(store.load().shopify)) await history.run().catch((e) => console.warn('history:', e.message));   // SW-063: once per store and rules version (1.1.1 redoes 1.1.0's), never fails the pull
     if (weeks.due(store.load().shopify, Date.now(), TZ.zoneOf(store.load().settings))) await weeks.run().catch((e) => console.warn('weeks:', e.message));   // 1.3.0: once a day per store, after the pull is saved; never fails it
     if (status.due()) await status.run();   // 1.4.7: once a day, never fails the pull
+    if (health.due(Date.now(), TZ.zoneOf(store.load().settings))) await health.run({ zone: TZ.zoneOf(store.load().settings) }).catch((e) => console.warn('health:', e.message));   // 4.9.0 (§36): 3 reads a day, never fails the pull
     if (year.due(year.load(), Date.now(), TZ.zoneOf(store.load().settings))) await year.run().catch((e) => console.warn('year:', e.message));   // 1.4.0: 12 months (LOGIC §20), a few reads per pull until done, then once a day; never fails the pull
     await catalog.refreshCollections().catch((e) => console.warn('collections:', e.message));   // Group by (SW-022): once a day, resumable
     log.info('shopify pull done', { store: id, stockChanges: stock, orderLines: orders, seconds: Math.round((Date.now() - started) / 1000) });
@@ -594,7 +612,7 @@ const digestCtx = {
     const { period: _kind, ...span } = period.range(days, now, TZ.zoneOf(d.settings));   // calendar days, as on the page (1.1.5)
     const r = helpers.enrich(engine.report(rowsAt.stock, rowsAt.orders, d.settings, { ...span, now, ...live }));   // still-out ₹/day, Pause list: the page's numbers (§15)
     r.yesterday = period.yesterdayFor(rowsAt.stock, rowsAt.orders, d.settings, r, live);
-    return r;
+    return gated(d, r);   // 4.9.0 (§36)
   },
   async pull() { await syncSheet().catch((e) => console.warn('sheet sync:', e.message)); if (keys.status().source) await syncShopify(scope.id()); await weekly.catchUp(); },
   storeName: () => storeName(),
@@ -699,7 +717,7 @@ async function storeApi(req, res, url, role, id) {
   if (sp) return send(res, sp.code, sp.body, sp.type, sp.headers);
   /* sprint 3 B-review: weekly review (SW-043), targets on groups (SW-042), saved lists (SW-044); month-to-date groups on the saved settings */
   const now = Date.now(), from = period.monthStart(now, TZ.zoneOf(d.settings));
-  const monthGroups = (lens) => groups.build(engine.report(d.stock, d.orders, d.settings, { from, now, catalog: d.catalog, onOrder: onorder.all(), weekSales: weeks.forReport(d.shopify), syncMinutes: SYNC_MIN, ...lossOpts(lossPace()), bestIds: bestIdsOf(d) }).products, catalog.current(d.source, d.catalog), lens);
+  const monthGroups = (lens) => groups.build(gated(d, engine.report(d.stock, d.orders, d.settings, { from, now, catalog: d.catalog, onOrder: onorder.all(), weekSales: weeks.forReport(d.shopify), syncMinutes: SYNC_MIN, ...lossOpts(lossPace()), bestIds: bestIdsOf(d) })).products, catalog.current(d.source, d.catalog), lens);
   for (const h of [weekly, targets, lists]) { const x = await h.handle(req, url, readBody, { role, by: whoOf(req, role), monthGroups, from, now, offMin: TZ.zoneOf(d.settings) }); if (x) return send(res, x.code, x.body); }
   /* 1.4.0: the brand report (LOGIC §20–§22). Shopify's 12 months when read (year.json), else the rows we hold. */
   const dayOf = (t) => TZ.dayKey(t, TZ.zoneOf(d.settings));
@@ -720,7 +738,8 @@ async function storeApi(req, res, url, role, id) {
   if (p === '/api/brand' && req.method === 'GET') {
     const body = cache.memo('brand', url.searchParams.get('full') === '1' ? 'full' : '', 60e3, () => {
       const t = truthData(); if (!t.on) return brandBody();   // demo, Flow, Sheet, CSV
-      return { ...(t.ok ? screen.brand(t, { today: dayOf(Date.now()), stockOf: (v) => { const q = d.shopify && d.shopify.lastQty && d.shopify.lastQty[v]; return Number.isFinite(q) ? q : null; } }) : { ok: true, ready: false, reason: t.reason }), basis: t.basis, year: year.summary(year.load()), store: here, generatedAt: Date.now(), app: version.current() };
+      const hs = t.ok ? health.summary(health.load(), t.rows, brandInputs(d).cat) : null;   // 4.9.0 (§36): the stock-data health check
+      return { ...(t.ok ? screen.brand(t, { today: dayOf(Date.now()), stockOf: (v) => { const q = d.shopify && d.shopify.lastQty && d.shopify.lastQty[v]; return Number.isFinite(q) ? q : null; }, waitingOf: (v) => { const c = d.catalog && d.catalog[v]; return c && !c.oversell ? +c.waiting || 0 : 0; }, moreOf: (v) => !!(d.catalog && d.catalog[v] && d.catalog[v].moreLocations) }) : { ok: true, ready: false, reason: t.reason }), ...(hs ? { health: hs, healthLine: health.line(hs) } : {}), basis: t.basis, year: year.summary(year.load()), store: here, generatedAt: Date.now(), app: version.current() };
     });
     return send(res, 200, { ...body, rev: cache.rev() });
   }
@@ -767,6 +786,7 @@ async function storeApi(req, res, url, role, id) {
     const S = { ...engine.DEFAULT_SETTINGS, ...S0p }, rep = cachedReport(S0p, trial), now = rep.generatedAt;   // 1.4.3: the cached report of the same period
     const det = helpers.enrichDetail(engine.productDetail(id, d.stock, d.orders, S, reportOpts({ now, report: rep })), S, now);
     if (det && det.product) links.annotate([det.product], d.catalog, shopLinks());   // 1.4.0
+    if (det && det.product) gated(d, { products: [det.product], stockouts: det.stockouts || [], totals: {} });   // 4.9.0 (§36): the drawer's row and its stock-outs
     det.rev = cache.rev();
     /* 1.4.1 (LOGIC §24): the product profile from the 12 months (whole catalog, so rank, share and season are the store's) */
     try {
@@ -777,6 +797,8 @@ async function storeApi(req, res, url, role, id) {
       if (det.profile.ok && det.product && det.product.allocation) det.profile.allocation = true;
       det.profile.basis = b.basis;
       const c = b.cat[vid] || {}, gc = catalog.current(d.source, d.catalog);
+      if (!c.oversell) { const h = availability.history()[vid], z = h ? availability.closedDays(h, tr.ok ? tr.span.to : agency.keyPlus(dayOf(Date.now()), -1)) : null; if (z) det.profile.pageClosed = z; }   // 4.9.0 (§36)
+      if (c.waiting > 0 && !c.oversell) { det.profile.waiting = c.waiting; if (c.moreLocations) det.profile.waitingMore = true; }
       det.profile.details = { type: c.type || '', vendor: String(c.vendor || '').trim(), tags: c.tags || [], createdAt: c.createdAt || null, publishedAt: c.publishedAt || null, published: !!c.published, oversell: !!c.oversell, periods: status.of(c), lastSold: Object.keys((b.y && b.y.sales.by[vid]) || {}).filter((k) => Number(b.y.sales.by[vid][k][0]) > 0).sort().pop() || null,
         collections: Object.values(gc.collections || {}).filter((x) => (x.productIds || []).map(String).includes(String(c.productId))).map((x) => x.title).filter((t) => !/^all( products)?$/i.test(t)).slice(0, 12) };
       det.profile.ms = Date.now() - t0;
@@ -853,10 +875,10 @@ async function storeApi(req, res, url, role, id) {
     const g = loadDemo();
     return send(res, 200, { ok: true, stock: g.stock.length, orders: g.orders.length });
   }
-  if (p === '/api/clear' && req.method === 'POST') { if (pulls.has(id)) return fail(res, 409, PULL_RUNNING); store.replaceAll([], [], 'empty'); onorder.clear(); decide.clear(); weekly.clear(); year.clear(); closed.clear(); ledger.clear(); status.clear(); policy.clear(); return send(res, 200, { ok: true }); }
+  if (p === '/api/clear' && req.method === 'POST') { if (pulls.has(id)) return fail(res, 409, PULL_RUNNING); store.replaceAll([], [], 'empty'); onorder.clear(); decide.clear(); weekly.clear(); year.clear(); closed.clear(); ledger.clear(); status.clear(); policy.clear(); gate.clear(); availability.clear(); health.clear(); return send(res, 200, { ok: true }); }
   if (p === '/api/export/reorder.csv' && req.method === 'GET') {
     /* SW-025: usable as a PO: the tab filter and search on the page, vendor, unit cost, variant ID (LOGIC.md §15b) */
-    const r = links.annotateReport(helpers.enrich(engine.report(d.stock, d.orders, settingsFor(url, d.settings), reportOpts())), d.catalog, shopLinks());
+    const r = gated(d, links.annotateReport(helpers.enrich(engine.report(d.stock, d.orders, settingsFor(url, d.settings), reportOpts())), d.catalog, shopLinks()));   // 4.9.0 (§36): no ₹ for groups that can't be measured
     /* SW-040: Vendor = the product's supplier (SKU map, else Shopify vendor); ?supplier=<name> = that supplier's PO draft (lines to order only) */
     const filter = url.searchParams.get('filter') || 'all';
     const one = url.searchParams.has('supplier') ? supplierRules.cleanName(url.searchParams.get('supplier')).toLowerCase() : null;

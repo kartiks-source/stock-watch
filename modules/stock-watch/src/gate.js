@@ -1,0 +1,190 @@
+'use strict';
+/*
+ * 4.9.0 (LOGIC.md §36): measure or not. A brand group (best sellers / other products) shows missed-sales ₹ only when every check
+ * holds, on the measured months only. The engine's money never changes and the ledger keeps it; the server withholds it.
+ *   measured month  a closed month whose product sales are within ±2% of the shop's (src/truth.js gateInOf); judged once, when it
+ *                   closes, and locked here with that month's decisions. A failing month blanks only itself.
+ *   G3  Shopify can see stock-outs for ≥ 80% of the group's sales (4.8.0 stockSeen 'ok')
+ *   G4  at least 3 measured closed months
+ *   G1  ordinary dates (the scorecard's pretend checks): real ÷ ours within 0.85–1.15, ≥ 10 products, ≥ 10 non-overlapping 30-day windows
+ *   G2  every real stock-out check (before, after) with ≥ 10 products and ≥ 30 checks within 1.00–1.30, and at least one has that much
+ *   Under 90 days of record: "checking". The reason shown is the first failing check in the order G3, G4, G1, G2.
+ *   gate.json { v: 1, months: { 'YYYY-MM': { at, measured, gap, best: decision, other: decision } } }, decision = { show, code, reason }
+ * The open month is never judged: it uses the decisions the last closed measured month was locked with (or today's when there is none).
+ */
+const T = {
+  GAP: 0.02, SEEN: 0.8, MONTHS: 3, DAYS: 90,
+  G1: [0.85, 1.15], G1_PRODUCTS: 10, G1_WINDOWS: 10,
+  G2: [1.0, 1.3], G2_PRODUCTS: 10, G2_CHECKS: 30,
+};
+const H = require('./helpers');
+const pc = (x) => `${Math.round(x * 100)}%`;
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+
+/** One group's decision from the gate inputs (src/truth.js gateIn). → { show, code: null | 'checking' | 'g1'…'g4', reason } */
+function decide(gi, g, page = null) {   // page = the scorecard the page shows (its "How sure are we?"), for the number in the reason
+  if (!gi) return { show: false, code: 'checking', reason: 'not enough days of data yet' };
+  if (gi.days < T.DAYS) return { show: false, code: 'checking', reason: `under ${T.DAYS} days of data yet` };
+  const who = g === 'best' ? 'best-seller' : 'other products’', seen = gi.seen && gi.seen[g], months = (gi.months || []).filter((m) => m.closed && m.measured).length;
+  if (!(seen >= T.SEEN)) return { show: false, code: 'g3', seen, reason: seen == null ? `no ${who} sales in the months we can check` : `Shopify can see stock-outs for ${pc(seen)} of ${who} sales (needs ${pc(T.SEEN)})` };
+  if (months < T.MONTHS) return { show: false, code: 'g4', reason: `only ${plural(months, 'full month')} so far where product sales match the shop’s total (needs ${T.MONTHS})` };
+  const s = (gi.score || {}), p = s.pretend && s.pretend[g];
+  if (!p || !(p.products >= T.G1_PRODUCTS) || !(p.windows >= T.G1_WINDOWS) || p.ratio == null) return { show: false, code: 'g1', reason: `too few products to test on in-stock days (${p ? p.products || 0 : 0}, needs ${T.G1_PRODUCTS})` };
+  if (p.ratio < T.G1[0] || p.ratio > T.G1[1]) {
+    const pp = page && page.pretend && page.pretend[g], total = pp && pp.total != null ? pp.total : 1 / p.ratio - 1;   // the page's own figure (guess ÷ real − 1)
+    return { show: false, code: 'g1', reason: `tested on in-stock days, our method guesses ${pc(Math.abs(total))} ${total > 0 ? 'more' : 'less'} than really sold` };
+  }
+  const real = ['before', 'after'].map((k) => s[k] && s[k][g]).filter((z) => z && z.products >= T.G2_PRODUCTS && z.n >= T.G2_CHECKS);
+  if (!real.length) return { show: false, code: 'g2', reason: 'too few real stock-outs to test yet' };
+  if (real.some((z) => !(z.ratio >= T.G2[0] && z.ratio <= T.G2[1]))) return { show: false, code: 'g2', reason: 'around real stock-outs our method is outside its range' };
+  return { show: true, code: null, reason: null };
+}
+const UNMEASURED = { show: false, code: 'unmeasured', reason: 'product sales don’t match the shop’s total this month' };
+
+/**
+ * Lock every closed month not locked yet with today's decisions; the open month uses the last locked measured month's.
+ * locked = gate.json months ({} when none). → { add: { month: entry } (to lock), months: { month: { best, other } } (all, open included) }
+ */
+function plan(gi, locked = {}, now = null, page = null) {
+  const add = {}, months = {}, today = { best: decide(gi, 'best', page), other: decide(gi, 'other', page) };
+  const final = (d) => !(d.code === 'g4' || d.code === 'checking');   // not enough months / days yet: judged again later, never locked blank
+  let last = null;
+  for (const m of (gi && gi.months) || []) {
+    const e = locked[m.key] || null;
+    if (!m.closed && !e) { months[m.key] = last || today; continue; }   // the open month: never judged on its own
+    const measured = e && e.measured != null ? e.measured : m.measured, out = {}, put = {};
+    for (const g of ['best', 'other']) {   // 4.9.0: each group's month is locked on its own
+      if (e && e[g]) { out[g] = e[g]; continue; }
+      const d = measured ? today[g] : UNMEASURED; out[g] = d;
+      if (m.closed && (!measured || final(d))) put[g] = d;
+    }
+    if (Object.keys(put).length) add[m.key] = { ...(e ? {} : { at: now, measured, gap: m.gap }), ...put };
+    months[m.key] = out;
+    if (measured) last = out;
+  }
+  return { add, months, today };
+}
+
+/* ---------- withholding (server side: every place that shows missed-sales ₹) ---------- */
+const sumOf = (a) => a.reduce((s, x) => s + (x || 0), 0);
+const off = (d) => (d && !d.show ? d.code || 'withheld' : null);
+
+/**
+ * A copy of the truth report with the ₹ of every (month, group) that may not be shown taken out: money parts lose lost / laterLost /
+ * units (null) and carry `no: 'gate'` and `withheld`; cells, rows, months and the year are summed again from what is left. Rows carry
+ * `withheld` = the code for their group now (the open month). The report itself (and the ledger) is not changed.
+ */
+function withhold(t, months) {
+  if (!t || !t.ok) return t;
+  const keys = t.months.map((m) => m.key), now = months[keys[keys.length - 1]] || {}, rows = [];
+  for (const x of t.rows) {
+    const ms = {};
+    let changed = false;
+    for (const [k, c] of Object.entries(x.months)) {
+      const d = months[k];
+      if (!d || (d.best.show && d.other.show)) { ms[k] = c; continue; }
+      const parts = c.parts.map((p) => { const w = off(d[p.best ? 'best' : 'other']); return w && p.lost != null ? { ...p, lost: null, laterLost: null, units: null, no: 'gate', withheld: w } : p; });
+      if (parts.every((p, i) => p === c.parts[i])) { ms[k] = c; continue; }
+      changed = true;
+      ms[k] = { ...c, parts, lost: Math.round(sumOf(parts.map((p) => p.lost))), later: Math.round(sumOf(parts.map((p) => p.laterLost))), withheld: off(d[c.best ? 'best' : 'other']) || off(d.other) };
+    }
+    const w = off(now[x.best ? 'best' : 'other']);
+    if (!changed) { rows.push(w ? { ...x, withheld: w } : x); continue; }
+    const cells = Object.values(ms);
+    rows.push({ ...x, months: ms, lost: Math.round(sumOf(cells.map((c) => c.lost))), lostBest: Math.round(sumOf(cells.filter((c) => c.best).map((c) => c.lost))), later: Math.round(sumOf(cells.map((c) => c.later))), low: undefined, high: undefined, ...(w ? { withheld: w } : {}) });
+  }
+  const gone = (o) => ({ ...o, lost: null, later: null, low: null, high: null });
+  const mon = t.months.map((m) => {
+    const d = months[m.key]; if (!d) return m;
+    const b = off(d.best), a = b || off(d.other), o = { ...m, best: b ? { ...gone(m.best), withheld: b } : m.best, all: a ? { ...gone(m.all), withheld: a } : m.all };
+    Object.defineProperty(o, 'ids', { value: m.ids, enumerable: false });
+    return o;
+  });
+  const year = { ...t.year };
+  for (const k of ['best', 'all']) {
+    const shown = mon.filter((m) => !m[k].withheld), w = mon.find((m) => m[k].withheld);
+    if (!w) continue;
+    const lost = shown.length ? Math.round(sumOf(shown.map((m) => m[k].lost))) : null;
+    year[k] = { ...t.year[k], lost, later: shown.length ? Math.round(sumOf(shown.map((m) => m[k].later))) : null, low: null, high: null, open: null, could: lost == null ? null : (k === 'best' ? t.year.bestSold : t.year.sold) + lost, withheld: w[k].withheld, part: shown.length > 0 };
+  }
+  return { ...t, rows, months: mon, year, gate: { months, now } };
+}
+
+/* the money fields of a product row in the period report (src/engine.js) and the drawer's row, and of its totals */
+const STOCKOUT = ['lost', 'lostCounted', 'lostProfit', 'unitsLost', 'lostOver30', 'lostNotRestocked', 'lostEstimate', 'lostAllocation', 'lossPace'];
+const ROW = ['lost', 'lostCounted', 'lostEstimate', 'lostNotRestocked', 'lostAllocation', 'lostOver30', 'lostProfit', 'lostPct', 'unitsLost', 'costPerDay', 'lossPace', 'lossPrice', 'missedMonthAll', 'lostMonth', 'perDayValue', 'unitsLostCounted', 'floorPerDay', 'later', 'low', 'high', 'could'];
+const TOT = ['lost', 'lostAll', 'lostCounted', 'lostEstimate', 'lostNotRestocked', 'lostAllocation', 'lostProfit', 'lostPct', 'stillOutPerDay', 'stillOutPerDayApart', 'lostOver30', 'unitsLost'];
+/**
+ * Take the ₹ out of a report from the rows held (src/engine.js: Out now, All products, groups, CSV, API v1, digest, weekly snapshot)
+ * for products whose group may not show ₹ now. offFor(id) → code | null. Totals keep only the products still shown; when a total
+ * can't be split (yesterday) it is withheld whole. Mutates and returns r.
+ */
+function stripReport(r, offFor, { daily = true } = {}) {
+  if (!r || !offFor) return r;
+  let any = false, all = true;
+  const seen = new Set(), T0 = r.totals || {}, gone = { unitsLost: 0, lost: 0, lostAll: 0, lostEstimate: 0, lostNotRestocked: 0, lostAllocation: 0, lostProfit: 0, stillOutPerDay: 0, stillOutPerDayApart: 0 };
+  for (const p of [...(r.products || []), ...(r.reorder || [])]) {
+    if (seen.has(p)) continue; seen.add(p);
+    const w = offFor(String(p.id));
+    if (!w) { all = false; continue; }
+    any = true;
+    if (r.products && r.products.includes(p)) {   // what this row added to the totals, taken off again (the engine's own sums, src/engine.js / helpers.enrich)
+      gone.lost += +p.lostCounted || 0; gone.lostAll += +p.lost || 0; gone.lostEstimate += +p.lostEstimate || 0; gone.lostNotRestocked += +p.lostNotRestocked || 0; gone.lostAllocation += +p.lostAllocation || 0; gone.lostProfit += +p.lostProfit || 0; gone.unitsLost += +p.unitsLost || 0;
+      if (p.stock != null && p.stock <= 0 && p.status !== 'Inactive') gone[H.counted(p) ? 'stillOutPerDay' : 'stillOutPerDayApart'] += +p.costPerDay || 0;
+    }
+    p.withheld = w;
+    for (const f of ROW) if (p[f] != null) p[f] = null;
+  }
+  for (const s of r.stockouts || []) if (offFor(String(s.id))) { for (const f of STOCKOUT) if (s[f] != null) s[f] = null; s.withheld = true; }
+  if (!any) return r;
+  const less = (f, g = f) => { if (T0[f] != null) T0[f] = Math.max(0, Math.round(T0[f] - gone[g])); };
+  if (all) for (const f of TOT) { if (T0[f] != null) T0[f] = null; }
+  else { less('lost'); less('lostCounted', 'lost'); less('lostAll'); less('lostEstimate'); less('lostNotRestocked'); less('lostAllocation'); less('lostProfit'); less('stillOutPerDay'); less('stillOutPerDayApart'); less('unitsLost'); if (T0.lostPct != null) T0.lostPct = null; }
+  T0.withheld = all ? 'all' : 'part';
+  if (daily) for (const d of r.daily || []) for (const f of ['lost', 'lostEstimate', 'lostNotRestocked', 'lostAllocation', 'unitsLost']) if (d[f] != null) d[f] = null;   // a day's sum can't be split by product: withheld
+  if (r.yesterday && r.yesterday.lost != null) r.yesterday = { ...r.yesterday, lost: null, withheld: true };
+  return r;
+}
+/** Snapshots taken before (weekly review): a product whose group can't be measured leaves lostBy; a day's total can't be split by
+ *  group, so it is withheld whole while any group can't be measured. Returns a copy. */
+function readSnapshots(days, tg) {
+  if (!days || !tg || !tg.gate) return days;
+  const offFor = offOf(tg), n = tg.gate.now || {}, b = n.best && n.best.show, o = n.other && n.other.show;
+  if (b && o) return days;
+  const only = b ? 'best' : o ? 'other' : null, out = {};
+  for (const [k, x] of Object.entries(days)) {
+    const lostBy = Object.fromEntries(Object.entries(x.lostBy || {}).filter(([id]) => !offFor(id)));
+    out[k] = { ...x, lost: only ? Math.round(sumOf(Object.values(lostBy))) : null, lostProfit: null, lostBy, ...(only ? { only } : {}) };   // the products still shown, added up (the top 100 a day)
+  }
+  return out;
+}
+/** offFor(id) from a withheld truth report: the row's code, or the other group's for a product that has no row. */
+function offOf(tg) {
+  if (!tg || !tg.gate) return null;
+  const by = new Map(tg.rows.map((x) => [String(x.id), x])), other = off(tg.gate.now && tg.gate.now.other);
+  return (id) => { const x = by.get(String(id)); return x ? x.withheld || null : other; };
+}
+
+/* gate.json: the locked decisions, next to ledger.json (a side file, in backups). Only ever added to; the ledger is never touched. */
+const FILE_NAME = 'gate.json';
+let side = null;
+const file = () => side || (side = require('./sidefile').sideFile(FILE_NAME));
+/** The locked months ({} when none). */
+const locked = () => { const d = file().read() || {}; return d.months || {}; };
+/** Add months that closed (never replaces one). → the keys added */
+function lock(add) {
+  const ks = Object.keys(add || {}); if (!ks.length) return [];
+  const d = file().read() || {}, months = { ...(d.months || {}) }, out = [];
+  for (const k of ks) {   // a month or a group already locked is never replaced; a group locked later joins its month
+    const e = months[k] || {}, n = { ...add[k] };
+    for (const g of ['best', 'other']) if (e[g]) delete n[g];
+    if (!n.best && !n.other && months[k]) continue;
+    months[k] = { ...n, ...e, ...(n.best ? { best: n.best } : {}), ...(n.other ? { other: n.other } : {}) }; out.push(k);
+  }
+  if (out.length) file().write({ v: 1, months });
+  return out;
+}
+
+const clear = () => { try { file().write({}); } catch { /* nothing to clear */ } };
+
+module.exports = { T, decide, plan, withhold, stripReport, offOf, readSnapshots, UNMEASURED, ROW, TOT, FILE_NAME, locked, lock, clear, all: () => file().read(), reset: () => file().reset() };
