@@ -110,6 +110,57 @@ function withhold(t, months) {
   return { ...t, rows, months: mon, year, gate: { months, now } };
 }
 
+/**
+ * 4.10.0 (LOGIC §37, ADR-0019): the rough figure the drawer shows for a product of a group blocked because Shopify's count can't be
+ * trusted (G3), on a product that stops selling at 0: the engine's own ₹ on the days its page was closed (the engine's empty days,
+ * not a recount), closure by closure (src/truth.js closuresOf). A closure of 30+ days gets no figure (a pause or made-to-order hold
+ * can't be told from a stock-out); it is listed instead. The range is the engine's own for the same parts. Never summed anywhere.
+ * → { lost, low, high, days, count, long: [{ from, to, days, open }] } or null.
+ */
+const LONG_CLOSURE = 30;
+const NO_ID = 0.02;   // a month whose shop sales have more than this share without a variant ID: its record is incomplete
+function roughOf(t, x, noId = null) {   // noId = { 'YYYY-MM': share of the month's shop net sales with no variant ID } (src/truth.js gateIn)
+  if (!t || !x || x.always || x.unsure || x.stockSeen === 'ok' || !Array.isArray(x.closures)) return null;   // a trusted count: the usual rules apply
+  const by = new Map(), left = {}, longM = {};
+  for (const [m, c] of Object.entries(x.months || {})) {
+    const share = noId ? noId[m] : null, bad = share != null && share > NO_ID;
+    for (const p of c.parts || []) if (p.lost != null && !p.no) { if (bad) { left[m] = { why: 'incomplete', share }; continue; } const l = by.get(p.start) || []; l.push({ ...p, month: m }); by.set(p.start, l); }
+  }
+  const est = [], long = []; let days = 0, count = 0;
+  for (const c of x.closures) {
+    if (c.days >= LONG_CLOSURE) { long.push({ from: c.from, to: c.to, days: c.days, open: c.open }); for (const p of Object.values(x.months || {}).flatMap((z) => z.parts || [])) if (c.starts.includes(p.start)) longM[p.month || p.from.slice(0, 7)] = true; continue; }
+    const ps = c.starts.flatMap((k) => by.get(k) || []); if (!ps.length) continue;
+    est.push(...ps); days += ps.reduce((a, p) => a + (p.empty || 0), 0); count++;
+  }
+  const months = {}; for (const p of est) months[p.month] = (months[p.month] || 0) + p.lost;
+  for (const m of Object.keys(months)) months[m] = Math.round(months[m]);   // the total is the sum of these: the tile and the months agree
+  const lost = Object.values(months).reduce((a, v) => a + v, 0), has = est.length > 0 && lost > 0;   // never a "₹0" line
+  if (!has && !long.length && !Object.keys(left).length) return null;
+  const rg = has && t.rangeOf ? t.rangeOf(est) : null, why = {};
+  for (const [m, z] of Object.entries(left)) why[m] = { why: 'incomplete', share: z.share };
+  for (const m of Object.keys(longM)) if (!months[m]) why[m] = { why: 'long' };
+  return { lost: has ? lost : null, low: rg ? rg.low : null, high: rg ? rg.high : null, days: has ? days : 0, count: has ? count : 0, long, months: has ? months : {}, why };
+}
+/**
+ * The rows that get a rough figure now: their group blocked by G3 (the count), and its in-stock-days test (G1, run on its own on the
+ * measured months) not failing with enough data: shown when G1 passes, or has too few products or windows to judge; never when G1
+ * has enough data and real ÷ ours is outside 0.85–1.15. → Map id → rough
+ */
+function g1Holds(gi, g) {
+  const p = gi && gi.score && gi.score.pretend && gi.score.pretend[g];
+  if (!p || p.ratio == null || !(p.products >= T.G1_PRODUCTS) || !(p.windows >= T.G1_WINDOWS)) return true;   // too few to judge: not a failure
+  return p.ratio >= T.G1[0] && p.ratio <= T.G1[1];
+}
+function roughs(t, now = {}) {
+  const out = new Map(), gi = t && t.gateIn, noId = gi ? Object.fromEntries((gi.months || []).map((m) => [m.key, m.noId])) : null;
+  for (const x of (t && t.rows) || []) {
+    const g = x.best ? 'best' : 'other', d = now[g];
+    if (!(d && !d.show && d.code === 'g3' && g1Holds(gi, g))) continue;
+    const z = roughOf(t, x, noId); if (z) out.set(x.id, z);
+  }
+  return out;
+}
+
 /* the money fields of a product row in the period report (src/engine.js) and the drawer's row, and of its totals */
 const STOCKOUT = ['lost', 'lostCounted', 'lostProfit', 'unitsLost', 'lostOver30', 'lostNotRestocked', 'lostEstimate', 'lostAllocation', 'lossPace'];
 const ROW = ['lost', 'lostCounted', 'lostEstimate', 'lostNotRestocked', 'lostAllocation', 'lostOver30', 'lostProfit', 'lostPct', 'unitsLost', 'costPerDay', 'lossPace', 'lossPrice', 'missedMonthAll', 'lostMonth', 'perDayValue', 'unitsLostCounted', 'floorPerDay', 'later', 'low', 'high', 'could'];
@@ -187,4 +238,4 @@ function lock(add) {
 
 const clear = () => { try { file().write({}); } catch { /* nothing to clear */ } };
 
-module.exports = { T, decide, plan, withhold, stripReport, offOf, readSnapshots, UNMEASURED, ROW, TOT, FILE_NAME, locked, lock, clear, all: () => file().read(), reset: () => file().reset() };
+module.exports = { NO_ID, roughOf, roughs, g1Holds, LONG_CLOSURE, T, decide, plan, withhold, stripReport, offOf, readSnapshots, UNMEASURED, ROW, TOT, FILE_NAME, locked, lock, clear, all: () => file().read(), reset: () => file().reset() };

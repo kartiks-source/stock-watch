@@ -148,6 +148,7 @@ function restorePending(now = Date.now()) {
     delete r.sideFiles;
     writeAtomic(FILE, JSON.stringify(r)); fs.rmSync(RESTORE);
   } else fs.renameSync(RESTORE, FILE);
+  try { fs.rmSync(path.join(DATA_DIR, 'alerts.json'), { force: true }); require('./stock-alerts').reset(); } catch { /* none */ }   // 4.10.0: alerts start again quietly (a summary, no flood)
   rotate();
   console.log(`restore: store.json replaced from restore.json${restoredSides.length ? ` (with ${restoredSides.join(', ')})` : ''}${kept ? `; previous store kept as backups/${path.basename(kept)}` : ''}`);
   return { restored: true, kept, sideFiles: restoredSides };

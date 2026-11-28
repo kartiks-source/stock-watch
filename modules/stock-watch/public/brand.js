@@ -388,6 +388,16 @@
   }
 
   /* ---------- Best sellers now ---------- */
+  /** 4.10.0 (LOGIC §38): today's and open stock alerts, one compact block at the top of Out now (from alerts.json, never the engine) */
+  const ALERT_WORD = { sold_out: 'Sold out', back: 'Back', orders_waiting: 'Waiting', running_low: 'Low', long_sold_out: 'Long out' };
+  function alertsBlock(b) {
+    const a = b.alerts; if (!a || !a.ready) return '';
+    const cap = narrow() ? 3 : 5, items = a.items || [], all = !!S().alertsAll, show = all ? items : items.slice(0, cap), t = (x) => x.time || '';   // phones: 3 lines, so the page's headline stays in view
+    const keep = b.health && b.health.keep > 0.005 ? 'Products set to keep selling at 0 never show as sold out.' : '';
+    const notes = [a.note || '', keep].filter(Boolean).join(' ');
+    return `<section class="panel alerts" id="alerts"><h2>Alerts <span class="muted small">today and still open</span></h2>${notes ? `<p class="muted small anote">${esc(notes)}</p>` : ''}${show.length ? `<ul class="alist">${show.map((x) => `<li data-product="${esc(x.productId || '')}" role="button" tabindex="0"><span class="ak ${esc(x.type)}">${esc(ALERT_WORD[x.type] || x.type)}</span> <span class="at">${esc(x.text)}</span>${x.open ? '' : ` <small class="muted">${t(x)}</small>`}</li>`).join('')}</ul>${items.length > cap ? `<button class="linkbtn amore" id="alerts-more" type="button">${all ? 'Show fewer' : `${inr.format(items.length - cap)} more`}</button>` : ''}` : '<p class="muted small">No alerts today.</p>'}</section>`;
+  }
+
   function bestView() {
     if (need()) return loading;
     const b = B();
@@ -411,7 +421,7 @@
       { k: 'costPerDay', label: 'Costs a day now', r: 1, tip: 'What each more empty day costs', f: (p) => (p.out && p.costPerDay ? `<b class="lostv">${rs(p.costPerDay)}</b>` : '–') },
     ];
     const held = rows.length > 0 && rows.every((p) => p.withheld), shownCols = held ? cols.filter((c) => !['lostMonth', 'counted', 'could', 'costPerDay'].includes(c.k)) : cols;   // 4.9.0 (§36): no columns of dashes
-    return `<section class="headline"><h1>${out.length ? `<span class="lost">${out.length} of ${rows.length}</span> ${noun} are out right now.` : `All ${rows.length} ${noun} are in stock.`}</h1>
+    return `${alertsBlock(b)}<section class="headline"><h1>${out.length ? `<span class="lost">${out.length} of ${rows.length}</span> ${noun} are out right now.` : `All ${rows.length} ${noun} are in stock.`}</h1>
         <p>${gateOf(b, scope()) && !lost ? `Missed sales can’t be measured yet: ${esc(gateOf(b, scope()).reason)}.` : lost && rows.some((p) => p.withheld) ? `This month so far (${span(m.from, m.to)}) best sellers missed about <b class="lostv">${money(lost)}</b>; other products can’t be measured yet.` : lost ? `This month so far (${span(m.from, m.to)}) ${noun} missed about <b class="lostv">${money(lost)}</b>.` : `Nothing missed this month so far (${span(m.from, m.to)}).`} ${out.length && out.some((p) => p.costPerDay > 0) ? `Each more day costs ${rule() ? 'at least' : 'about'} <b class="lostv">${rs(out.reduce((s, p) => s + (p.costPerDay || 0), 0))}</b>.` : ''}</p>
         ${scopeLine(inScopeOf(m, scope()).lost, span(m.from, m.to))}
         <p class="muted small m-hide">${sa ? 'Every product on sale.' : `Best sellers = the products that made ${bestShare()}% of sales${rule() ? `, ${span(b.bestList.from, b.bestList.to)}` : ' in the last 12 months'}.`} Tap one to see its 12 months.</p></section>
@@ -463,7 +473,7 @@
   }
   document.addEventListener('click', (e) => {
     if (!A) return;
-    const t = e.target.closest('[data-month], [data-scope], [data-osort], #csv-months, #csv-month, #brand-all, #ads-all, #brand-retry, [data-ads-copy], [data-ads-csv]');
+    const t = e.target.closest('[data-month], [data-scope], [data-osort], #csv-months, #csv-month, #brand-all, #alerts-more, #ads-all, #brand-retry, [data-ads-copy], [data-ads-csv]');
     if (!t) return;
     if (t.dataset.scope) { setScope(t.dataset.scope); S().limit.brandmonth = 0; S().pick.clear(); const v = t.dataset.scope, back = () => refocus(`[data-scope="${v}"]`); A.render(); back(); Promise.resolve(A.reload()).then(() => { if (!document.activeElement || document.activeElement === document.body) back(); }); return; }
     if (t.id === 'brand-retry') { t.disabled = true; fetchBrand(true).then(() => A.render()); return; }
@@ -473,6 +483,7 @@
       return;
     }
     if (t.dataset.osort) { S().brandSort = t.dataset.osort; A.render(); refocus(`[data-osort="${t.dataset.osort}"]`); return; }
+    if (t.id === 'alerts-more') { S().alertsAll = !S().alertsAll; A.render(); return; }   // 4.10.0: the rest of the alerts, tappable
     if (t.id === 'csv-months') return csvMonths();
     if (t.id === 'csv-month') return csvMonth();
     if (t.id === 'brand-all') { S().brandAll = !S().brandAll; A.render(); return; }
