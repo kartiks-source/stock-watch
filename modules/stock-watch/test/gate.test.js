@@ -237,8 +237,8 @@ test('4.10.1: a month locked with the old in-stock-days words is shown in the ne
 });
 
 test('4.10.3: a month locked with the old "Shopify can see stock-outs" words is shown in the new words', () => {
-  const lk = { '2026-01': { at: 1, measured: true, gap: 0, best: { show: false, code: 'g3', reason: 'Shopify can see stock-outs for 57% of best-seller sales (needs 80%)' }, other: { show: false, code: 'g4', reason: 'only 2 full months so far where product sales match the shop’s total (needs 3)' } } };
+  const lk = { '2026-01': { at: 1, measured: true, gap: 0, best: { show: false, code: 'g3', reason: 'Shopify can see stock-outs for 42% of best-seller sales (needs 80%)' }, other: { show: false, code: 'g4', reason: 'only 2 full months so far where product sales match the shop’s total (needs 3)' } } };
   const r = G.plan({ days: 400, months: [{ key: '2026-01', closed: true, measured: true }] }, lk);
-  assert.equal(r.months['2026-01'].best.reason, 'Shopify keeps a reliable stock count for only 57% of best-seller sales (we need 80%), so we can’t count a ₹ for their empty days');
+  assert.equal(r.months['2026-01'].best.reason, 'Shopify keeps a reliable stock count for only 42% of best-seller sales (we need 80%), so we can’t count a ₹ for their empty days');
   assert.equal(r.months['2026-01'].other.reason, 'only 2 full months so far where product sales match the shop’s total (needs 3)', 'other reasons untouched');
 });
