@@ -4,7 +4,7 @@
  * holds, on the measured months only. The engine's money never changes and the ledger keeps it; the server withholds it.
  *   measured month  a closed month whose product sales are within ±2% of the shop's (src/truth.js gateInOf); judged once, when it
  *                   closes, and locked here with that month's decisions. A failing month blanks only itself.
- *   G3  Shopify can see stock-outs for ≥ 80% of the group's sales (4.8.0 stockSeen 'ok')
+ *   G3  Shopify keeps a reliable stock count (stockSeen 'ok') for ≥ 80% of the group's sales (4.8.0 stockSeen 'ok')
  *   G4  at least 3 measured closed months
  *   G1  ordinary dates (the scorecard's pretend checks): real ÷ ours within 0.85–1.15, ≥ 10 products, ≥ 10 non-overlapping 30-day windows
  *   G2  every real stock-out check (before, after) with ≥ 10 products and ≥ 30 checks within 1.00–1.30, and at least one has that much
@@ -26,7 +26,7 @@ function decide(gi, g, page = null) {   // page = the scorecard the page shows (
   if (!gi) return { show: false, code: 'checking', reason: 'not enough days of data yet' };
   if (gi.days < T.DAYS) return { show: false, code: 'checking', reason: `under ${T.DAYS} days of data yet` };
   const who = g === 'best' ? 'best-seller' : 'other products’', seen = gi.seen && gi.seen[g], months = (gi.months || []).filter((m) => m.closed && m.measured).length;
-  if (!(seen >= T.SEEN)) return { show: false, code: 'g3', seen, reason: seen == null ? `no ${who} sales in the months we can check` : `Shopify can see stock-outs for ${pc(seen)} of ${who} sales (needs ${pc(T.SEEN)})` };
+  if (!(seen >= T.SEEN)) return { show: false, code: 'g3', seen, reason: seen == null ? `no ${who} sales in the months we can check` : `Shopify keeps a reliable stock count for only ${pc(seen)} of ${who} sales (we need ${pc(T.SEEN)}), so we can’t count a ₹ for their empty days` };
   if (months < T.MONTHS) return { show: false, code: 'g4', reason: `only ${plural(months, 'full month')} so far where product sales match the shop’s total (needs ${T.MONTHS})` };
   const s = (gi.score || {}), p = s.pretend && s.pretend[g];
   if (!p || !(p.products >= T.G1_PRODUCTS) || !(p.windows >= T.G1_WINDOWS) || p.ratio == null) return { show: false, code: 'g1', reason: `too few products to test on in-stock days (${p ? p.products || 0 : 0}, needs ${T.G1_PRODUCTS})` };
@@ -41,7 +41,9 @@ function decide(gi, g, page = null) {   // page = the scorecard the page shows (
 }
 /** 4.10.1: months locked before 4.10.1 keep their old in-stock-days wording in gate.json; shown in today's words (the file is never rewritten) */
 const OLD_G1 = /^tested on in-stock days, our method guesses (\d+%) (more|less) than really sold$/;
-const plain = (d) => (d && typeof d.reason === 'string' && OLD_G1.test(d.reason) ? { ...d, reason: d.reason.replace(OLD_G1, (_, n, w) => `our estimate came out ${n} too ${w === 'more' ? 'high' : 'low'} when checked against real sales on in-stock days`) } : d);
+const OLD_G3 = /^Shopify can see stock-outs for (\d+%) of (.+) sales \(needs (\d+%)\)$/;   // 4.10.3
+const plain = (d) => (d && typeof d.reason === 'string' && OLD_G1.test(d.reason) ? { ...d, reason: d.reason.replace(OLD_G1, (_, n, w) => `our estimate came out ${n} too ${w === 'more' ? 'high' : 'low'} when checked against real sales on in-stock days`) }
+  : d && typeof d.reason === 'string' && OLD_G3.test(d.reason) ? { ...d, reason: d.reason.replace(OLD_G3, (_, n, who, need) => `Shopify keeps a reliable stock count for only ${n} of ${who} sales (we need ${need}), so we can’t count a ₹ for their empty days`) } : d);
 const UNMEASURED = { show: false, code: 'unmeasured', reason: 'product sales don’t match the shop’s total this month' };
 
 /**
