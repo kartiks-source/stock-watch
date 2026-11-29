@@ -200,7 +200,7 @@
       (held || row.x.counted > 0 ? paid : none).push(row);   // 4.9.0 (§36): a group that can't be measured keeps its rows and days, "–" for ₹
     }
     const byRank = (a, c) => (a.mrank || 1e9) - (c.mrank || 1e9) || c.x.counted - a.x.counted;
-    paid.sort(S().brandSort === 'rank' ? byRank : (a, c) => (c.x.counted || 0) - (a.x.counted || 0) || c.x.daysOut - a.x.daysOut || byRank(a, c));
+    paid.sort(S().brandSort === 'rank' || paid.every((p) => p.x.counted === null) ? byRank : (a, c) => (c.x.counted || 0) - (a.x.counted || 0) || c.x.daysOut - a.x.daysOut || byRank(a, c));
     none.sort((a, c) => byRank(a, c) || c.x.daysOut - a.x.daysOut);
     return { paid, none };
   }
@@ -229,17 +229,17 @@
     return Math.abs(d - e) < 0.25 ? `<small class="osum">${half(d)} day${d === 1 ? '' : 's'} × ${a} a day</small>`
       : `<small class="osum" title="Only days we can price count. The day it ran out counts as half.">${a} a day × ${half(d)} of ${half(e)} day${e === 1 ? '' : 's'} counted</small>`;
   };
-  const listRow = (b, p, m) => `<div class="orow" data-product="${esc(p.variantId)}" tabindex="0" role="button">
+  const listRow = (b, p, m, nm = false) => `<div class="orow" data-product="${esc(p.variantId)}" tabindex="0" role="button">
       <span class="oname">${SW_PROD.cell(noSku(p), { size: 36, extra: offSale(p), sub: rankChip(p.mrank) + outChip(p) })}</span>
       <span class="ostrip">${strip(b, p, m)}</span>
       <span class="odays"><b>${daysNum(p.x.daysOut)}</b><small>empty day${p.x.daysOut === 1 ? '' : 's'}</small></span>
-      <span class="omoney">${p.x.counted === null ? '<small class="muted nc">not counted yet</small>' : `<b class="lostv">${money(p.x.counted)}</b>${sumLine(p.x)}`}</span></div>`;
+      ${nm ? '' : `<span class="omoney">${p.x.counted === null ? '<small class="muted nc">not counted yet</small>' : `<b class="lostv">${money(p.x.counted)}</b>${sumLine(p.x)}`}</span>`}</div>`;   // 4.10.3: nm = nothing in the month has ₹: no money part
   /** "3 more were empty but we can't put a price on them: A, B, C (out over 60 days, or too new to know their sales). Ask the brand…" */
-  function zeroLine(rows, id, more = true) {
+  function zeroLine(rows, id, more = true, priced = true) {
     if (!rows.length) return '';
     const why = [...new Set(rows.flatMap((p) => (p.x ? whyShort(p.x) : Object.values(p.months || {}).filter((x) => x.daysOut > 0).flatMap(whyShort))))], show = rows.slice(0, 6);
     const lat = (p) => (p.x ? p.x.later : p.later) || 0, gone = rows.reduce((s, p) => s + lat(p), 0);   // 4.6.0: ₹ past day 60, shown apart, never added
-    return `<p class="zero muted small" id="${id}">${inr.format(rows.length)}${more ? ' more' : ''} ${rows.length === 1 ? 'was' : 'were'} empty but we can’t put a price on ${rows.length === 1 ? 'it' : 'them'}: ${show.map((p, i) => `<span class="linkbtn nm" role="button" tabindex="0" data-product="${esc(p.variantId)}">${esc(p.name)}${lat(p) > 0 ? ` (${rs(lat(p))})` : ''}${i < show.length - 1 ? ',' : ''}</span>`).join(' ')}${rows.length > show.length ? '…' : ''} (${esc(why.join(', or '))}).${gone > 0 ? ` <b>Out over 60 days: about ${rs(gone)} more if people still wanted ${rows.length === 1 ? 'it' : 'them'}, not added to the total.</b>` : ''}${why.includes(WHY_SHORT.later) ? ` Ask the brand if they still sell ${rows.length === 1 ? 'it' : 'them'}.` : ''}</p>`;
+    return `<p class="zero muted small" id="${id}">${inr.format(rows.length)}${more ? ' more' : ''} ${rows.length === 1 ? 'was' : 'were'} empty${priced ? ` but we can’t put a price on ${rows.length === 1 ? 'it' : 'them'}` : ''}: ${show.map((p, i) => `<span class="linkbtn nm" role="button" tabindex="0" data-product="${esc(p.variantId)}">${esc(p.name)}${lat(p) > 0 ? ` (${rs(lat(p))})` : ''}${i < show.length - 1 ? ',' : ''}</span>`).join(' ')}${rows.length > show.length ? '…' : ''}${priced ? ` (${esc(why.join(', or '))})` : ''}.${gone > 0 ? ` <b>Out over 60 days: about ${rs(gone)} more if people still wanted ${rows.length === 1 ? 'it' : 'them'}, not added to the total.</b>` : ''}${why.includes(WHY_SHORT.later) ? ` Ask the brand if they still sell ${rows.length === 1 ? 'it' : 'them'}.` : ''}</p>`;
   }
   const tile = (label, value, sub, { cls = '', href = '', id = '' } = {}) => `<${href ? `a href="${href}"` : 'div'} class="tile3 ${cls}"${id ? ` id="${id}"` : ''}><span class="tl">${label}</span><b class="tv">${value}</b>${sub ? `<small>${sub}</small>` : ''}</${href ? 'a' : 'div'}>`;
   /** best sellers (or products) out right now and what one more day costs (the Out now page's ₹ a day) */
@@ -261,6 +261,10 @@
         ${tile('Missed sales', tm(best.lost), 'best sellers only', { cls: best.lost > 0 ? 'bad' : '', id: 'tile-missed' })}
         ${nowTile(b)}
       </div>`;
+    if (lost === null) return `<div class="tiles3 tiles2" id="tiles3">
+        ${tile('Net sales', tm(sold), `${who}, same as Shopify’s Net sales`, { id: 'tile-sold' })}
+        ${nowTile(b)}
+      </div>`;   // 4.10.3: can't be measured: no boxes of dashes
     return `<div class="tiles3 tiles4" id="tiles3">
         ${tile('Net sales', tm(sold), `${who}, same as Shopify’s Net sales`, { id: 'tile-sold' })}
         ${lost === null ? tile('Missed sales', '–', 'can’t measure yet', { id: 'tile-missed' }) : tile('Missed sales', tm(lost), `${pct(p)} of net sales${prev ? ` · ${prev}` : ''}`, { cls: lost > 0 ? 'bad' : '', id: 'tile-missed' })}
@@ -282,7 +286,7 @@
   const gateOf = (b, sc) => { const n = (b.gate && b.gate.now) || {}, off = (d) => (d && !d.show ? d : null); return sc === 'all' ? off(n.best) || off(n.other) : off(n.best); };
   const bestOnly = (b, sc, bestLost) => sc === 'all' && bestLost != null && b.gate && b.gate.now && b.gate.now.best && b.gate.now.best.show;   // all products: best sellers shown, the rest not
   /* 4.10.1: a closed month says its own locked reason */
-  const whyLine = (b, sc, lost, bestLost, m = null) => { if (lost !== null) return ''; if (bestOnly(b, sc, bestLost)) { const o = b.gate.now.other || {}, mo = m && m.closed && b.gate.months && b.gate.months[m.key]; return `<p class="gate-why" id="gate-why">${mo && mo.otherWhy ? `Other products aren’t counted for this month: ${esc(mo.otherWhy)}.` : `Other products aren’t counted yet: ${esc(o.reason || 'not enough data')}.`}</p>`; } const d = gateOf(b, sc); return `<p class="gate-why" id="gate-why">Can’t measure missed sales yet: ${esc(d && d.reason ? d.reason : 'product sales don’t match the shop’s total this month')}.</p>`; };   // 4.10.1: all products, best sellers shown: the h1 says their ₹, this line says why the rest has none
+  const whyLine = (b, sc, lost, bestLost, m = null) => { if (lost !== null) return ''; if (bestOnly(b, sc, bestLost)) { const o = b.gate.now.other || {}, mo = m && m.closed && b.gate.months && b.gate.months[m.key]; return `<p class="gate-why" id="gate-why">${mo && mo.otherWhy ? `Other products aren’t counted for this month: ${esc(mo.otherWhy)}.` : `Other products aren’t counted yet: ${esc(o.reason || 'not enough data')}.`}</p>`; } const d = gateOf(b, sc); return `<p class="gate-why" id="gate-why">Why: ${esc(d && d.reason ? d.reason : 'product sales don’t match the shop’s total this month')}.</p>`; };   // 4.10.1: all products, best sellers shown: the h1 says their ₹, this line says why the rest has none
   /** the headline's money sentence: shown; best sellers only (all products, the rest can't be measured); or can't be measured */
   const moneyHead = (b, sc, lost, bestLost, shown, n = null, part = false, f = money) => (lost !== null ? shown() : bestOnly(b, sc, bestLost)
     ? `${n > 0 ? `The ${inr.format(n)} best seller${n === 1 ? '' : 's'} among them` : 'Best sellers'} missed about <span class="lost">${f(bestLost)}</span>${part ? ' in the months we can measure' : ''}.` : 'Missed sales can’t be measured yet.');   // 4.10.1: short, whose ₹ it is; the reason for the rest goes in #gate-why
@@ -304,14 +308,15 @@
     const bar = (x) => `<span class="pbar" aria-hidden="true"><i style="width:${Math.min(100, ((+x || 0) / max) * 100).toFixed(1)}%"></i></span>${x ? pct(x) : '–'}`;
     const refill = (x) => (x > 0 ? nDays(x) : '–');
     const startM = st && ms.length ? (st.slice(0, 7) < ms[ms.length - 1].key ? ms[ms.length - 1].key : st.slice(0, 7)) : null;
-    const divider = () => (st ? `<tr class="started"><td colspan="${hx ? 4 : 6}"><span>We started · ${esc(dayY(st))}</span></td></tr>` : '');
+    const divider = () => (st ? `<tr class="started"><td colspan="${6 - (d2 ? 2 : 0) - (nx ? 1 : 0)}"><span>We started · ${esc(dayY(st))}</span></td></tr>` : '');
     const held = ms.some((m) => m[sc].lost === null) || h.lost === null, bo = (m) => m[sc].lost === null && bestOnly(b, sc, m.best && m.best.lost);
-    const yb = bo({ ...b.headline, [sc]: h }, true), hx = yb && ms.every(bo), some = !hx && (yb || ms.some(bo));   // 4.10.1: every row best sellers only: drop If in stock and % of sales (no columns of dashes)   // all products, only best sellers measured: their ₹, labelled   // 4.9.0 (§36): ₹ withheld: phones show net sales instead of a column of dashes
-    const rows = ms.map((m) => `<tr data-month="${m.key}" tabindex="0" class="${m.key === sel ? 'on' : ''}"><td>${esc(partOf(m) ? monthText(m) : `${mShort(m.key)} ${m.key.slice(0, 4)}`)}${m.closed ? '' : ' <small class="muted">so far</small>'}</td><td class="r${held ? '' : ' m-hide'}">${m[sc].sold ? tm(m[sc].sold) : '–'}</td><td class="r">${bo(m) ? `<b class="lostv">${tm(m.best.lost)}</b><small class="muted bo">best sellers only</small>` : `<b class="${m[sc].lost ? 'lostv' : 'muted'}">${m[sc].lost ? tm(m[sc].lost) : '–'}</b>`}</td>${hx ? '' : `<td class="r m-hide">${bo(m) ? '–' : m[sc].sold && m[sc].lost !== null ? tm((m[sc].sold || 0) + (m[sc].lost || 0)) : '–'}</td><td class="pc">${bar(m[sc].pct)}</td>`}<td class="r m-hide">${m[sc].out || '–'}</td></tr>${m.key === startM ? divider() : ''}`).join('');
+    const yb = bo({ ...b.headline, [sc]: h }, true), hx = yb && ms.every(bo), some = !hx && (yb || ms.some(bo));
+    const nx = h.lost === null && !yb && ms.every((m) => m[sc].lost === null && !bo(m)), d2 = hx || nx;   // 4.10.3: nothing measured in any month: no Missed, If in stock or % columns   // 4.10.1: every row best sellers only: drop If in stock and % of sales (no columns of dashes)   // all products, only best sellers measured: their ₹, labelled   // 4.9.0 (§36): ₹ withheld: phones show net sales instead of a column of dashes
+    const rows = ms.map((m) => `<tr data-month="${m.key}" tabindex="0" class="${m.key === sel ? 'on' : ''}"><td>${esc(partOf(m) ? monthText(m) : `${mShort(m.key)} ${m.key.slice(0, 4)}`)}${m.closed ? '' : ' <small class="muted">so far</small>'}</td><td class="r${held ? '' : ' m-hide'}">${m[sc].sold ? tm(m[sc].sold) : '–'}</td>${nx ? '' : `<td class="r">${bo(m) ? `<b class="lostv">${tm(m.best.lost)}</b><small class="muted bo">best sellers only</small>` : `<b class="${m[sc].lost ? 'lostv' : 'muted'}">${m[sc].lost ? tm(m[sc].lost) : '–'}</b>`}</td>`}${d2 ? '' : `<td class="r m-hide">${bo(m) ? '–' : m[sc].sold && m[sc].lost !== null ? tm((m[sc].sold || 0) + (m[sc].lost || 0)) : '–'}</td><td class="pc">${bar(m[sc].pct)}</td>`}<td class="r${nx ? '' : ' m-hide'}">${m[sc].out || '–'}</td></tr>${m.key === startM ? divider() : ''}`).join('');
     return `<div class="panel" id="past"><div class="panel-head"><h2>Past months</h2><button class="btn ghost xs" id="csv-months">CSV</button></div>
-      <table class="mtable ptable"><thead><tr><th>Month</th><th class="r${held ? '' : ' m-hide'}">Net sales</th><th class="r">Missed</th>${hx ? '' : '<th class="r m-hide" title="Net sales + missed sales">If in stock</th><th>% of sales</th>'}<th class="r m-hide">Ran out</th></tr></thead>
-      <tbody>${rows}<tr data-month="year" tabindex="0" class="yr${sel === 'year' ? ' on' : ''}"><td>${short(b) ? 'All months' : '12 months'}</td><td class="r${held ? '' : ' m-hide'}">${tm(h.sold)}</td><td class="r">${bo({ ...b.headline, [sc]: h }, true) ? `<b class="lostv">${tm(b.headline.best.lost)}</b><small class="muted bo">best sellers only</small>` : `<b class="${h.lost === null ? 'muted' : 'lostv'}">${tm(h.lost)}</b>`}</td>${hx ? '' : `<td class="r m-hide">${yb ? '–' : h.lost === null ? '–' : tm((h.sold || 0) + (h.lost || 0))}</td><td class="pc">${bar(h.pct)}</td>`}<td class="r m-hide">${inr.format(h.ranOut ?? h.bestRanOut ?? 0)}</td></tr></tbody></table>
-      <p class="muted small">${hx ? 'Missed = best sellers only: other products aren’t counted yet. Open Best sellers to see if in stock and % of sales.' : `If in stock = net sales + missed sales. % of sales = missed sales ÷ net sales of ${sc === 'all' ? 'all products' : 'best sellers'}.${some ? ' “Best sellers only” months leave If in stock and % blank: other products aren’t counted those months.' : ''}`}<span class="m-hide"> Days to refill are in the CSV.</span></p></div>`;
+      <table class="mtable ptable"><thead><tr><th>Month</th><th class="r${held ? '' : ' m-hide'}">Net sales</th>${nx ? '' : '<th class="r">Missed</th>'}${d2 ? '' : '<th class="r m-hide" title="Net sales + missed sales">If in stock</th><th>% of sales</th>'}<th class="r${nx ? '' : ' m-hide'}">Ran out</th></tr></thead>
+      <tbody>${rows}<tr data-month="year" tabindex="0" class="yr${sel === 'year' ? ' on' : ''}"><td>${short(b) ? 'All months' : '12 months'}</td><td class="r${held ? '' : ' m-hide'}">${tm(h.sold)}</td>${nx ? '' : `<td class="r">${bo({ ...b.headline, [sc]: h }, true) ? `<b class="lostv">${tm(b.headline.best.lost)}</b><small class="muted bo">best sellers only</small>` : `<b class="${h.lost === null ? 'muted' : 'lostv'}">${tm(h.lost)}</b>`}</td>`}${d2 ? '' : `<td class="r m-hide">${yb ? '–' : h.lost === null ? '–' : tm((h.sold || 0) + (h.lost || 0))}</td><td class="pc">${bar(h.pct)}</td>`}<td class="r${nx ? '' : ' m-hide'}">${inr.format(h.ranOut ?? h.bestRanOut ?? 0)}</td></tr></tbody></table>
+      <p class="muted small">${nx ? 'Can’t measure missed sales yet: see why at the top.' : hx ? 'Missed = best sellers only: other products aren’t counted yet. Open Best sellers to see if in stock and % of sales.' : `If in stock = net sales + missed sales. % of sales = missed sales ÷ net sales of ${sc === 'all' ? 'all products' : 'best sellers'}.${some ? ' “Best sellers only” months leave If in stock and % blank: other products aren’t counted those months.' : ''}`}<span class="m-hide"> Days to refill are in the CSV.</span></p></div>`;
   }
 
   /** 4.8.0 (LOGIC §35): best sellers whose stock-outs Shopify's stock log can't show (set to keep selling at 0, or the count not kept) */
@@ -331,6 +336,7 @@
     const top = [...paid, ...none].filter((p) => p.mrank && p.mrank <= 10).sort((a, c) => a.mrank - c.mrank);
     const pv = m.prev;
     const lim = S().brandAll ? paid.length : Math.min(12, paid.length);
+    const nm = paid.length > 0 && paid.every((p) => p.x.counted === null);   // 4.10.3: nothing in this month has ₹ (its group can't be measured)
     const sortBtn = (k, l) => `<button class="${(S().brandSort || 'money') === k ? 'on' : ''}" data-osort="${k}" aria-pressed="${(S().brandSort || 'money') === k}">${l}</button>`;
     return `${monthBar(b, m.key)}
       <section class="headline brand-h">
@@ -342,10 +348,10 @@
       </section>
       ${moneyTiles(b, x.sold ?? m.sold, x.lost, x.pct, pv ? `${esc(prevText(pv))}: ${rs(pv[sc].lost)}` : '', { sold: m.best && m.best.sold, lost: m.best && m.best.lost })}
       <div class="hgrid">
-        <div class="panel" id="olist"><div class="panel-head"><h2>${sc === 'all' ? 'Products' : 'Best sellers'} that ran out in ${esc(name)}</h2><span class="tb"><span class="osort" role="group" aria-label="Sort the list">${sortBtn('money', '₹')}${sortBtn('rank', 'Rank')}</span><button class="btn ghost xs" id="csv-month">CSV</button></span></div>
-          ${paid.length ? `${legend}<div class="olist">${paid.slice(0, lim).map((p) => listRow(b, p, m)).join('')}</div>${paid.length > 12 ? `<div class="more"><button class="btn ghost" id="brand-all">${S().brandAll ? 'Show the first 12' : `Show all ${paid.length}`}</button></div>` : ''}`
+        <div class="panel" id="olist"><div class="panel-head"><h2>${sc === 'all' ? 'Products' : 'Best sellers'} that ran out in ${esc(name)}</h2><span class="tb">${nm ? '' : `<span class="osort" role="group" aria-label="Sort the list">${sortBtn('money', '₹')}${sortBtn('rank', 'Rank')}</span>`}<button class="btn ghost xs" id="csv-month">CSV</button></span></div>
+          ${paid.length ? `${legend}<div class="olist${nm ? ' nomoney' : ''}">${paid.slice(0, lim).map((p) => listRow(b, p, m, nm)).join('')}</div>${paid.length > 12 ? `<div class="more"><button class="btn ghost" id="brand-all">${S().brandAll ? 'Show the first 12' : `Show all ${paid.length}`}</button></div>` : ''}`
             : `<p class="muted">${none.length ? `No ${scopeName(sc, true)} carries ₹ in ${esc(name)}.` : `No ${scopeName(sc, true)} ran out in ${esc(name)}.`}</p>`}
-          ${zeroLine(none, 'zero-month', paid.length > 0)}</div>
+          ${zeroLine(none, 'zero-month', paid.length > 0, !nm)}</div>
         ${pastMonths(b, m.key)}
       </div>`;
   }
@@ -354,7 +360,10 @@
     const A = sc === 'all' ? h.ranOut : h.bestRanOut ?? h.ranOut, Bn = sc === 'all' ? h.products : h.bestsellers, noun = sc === 'all' ? 'products' : 'best sellers';
     const when = b.span.days >= 330 ? 'in the last 12 months' : `since ${dayY(h.from)}`;
     const list = b.products.map((p) => viewOf(b, p)).filter((p) => (sc === 'all' || rule() || p.best) && p.daysOut > 0 && !p.allApart);   // rule: viewOf keeps only the months it was on the list
-    const paid = list.filter((p) => counted(p) > 0).sort((a, c) => counted(c) - counted(a) || c.daysOut - a.daysOut), none = list.filter((p) => !(counted(p) > 0)).sort((a, c) => c.daysOut - a.daysOut);
+    const nc = (p) => !!p.withheld && !(counted(p) > 0);   // 4.10.3: its group can't be measured: kept in the list with its days, "not counted yet"
+    const paid = list.filter((p) => counted(p) > 0 || nc(p)).sort((a, c) => counted(c) - counted(a) || c.daysOut - a.daysOut), none = list.filter((p) => !(counted(p) > 0) && !nc(p)).sort((a, c) => c.daysOut - a.daysOut);
+    const none0 = h.lost === null && !bestOnly(b, sc, b.headline.best && b.headline.best.lost) && months.every((m) => m.lost == null || m.lost === 0) && !paid.some((p) => counted(p) > 0);   // no ₹ anywhere: no Missed column
+    const noBars = months.every((m) => !(m.lost > 0));   // the chart draws no missed bar: no legend for it
     const top = S().brandAll ? paid.length : Math.min(narrow() ? 8 : 12, paid.length);
     return `${monthBar(b, 'year')}
       <section class="headline brand-h">
@@ -366,12 +375,12 @@
       ${moneyTiles(b, h.sold, h.lost, h.pct, '', { sold: b.headline.best && b.headline.best.sold, lost: b.headline.best && b.headline.best.lost })}
       <div class="hgrid">
         <div class="ycol">
-          <div class="panel"><div class="panel-head"><h2>Net sales and missed sales, each month</h2><span class="muted small"><i class="sw sold"></i> net sales${sc === 'all' ? '' : ' (best sellers)'} <i class="sw lost"></i> missed sales${months.some((m) => m.days < 28) ? ' · * part of the month' : ''}${agencyStart() ? ' · <i class="sw st"></i> we started' : ''}</span></div><div id="brand-chart">${chart(months, 600)}</div></div>
+          <div class="panel"><div class="panel-head"><h2>${noBars ? 'Net sales each month' : 'Net sales and missed sales, each month'}</h2><span class="muted small"><i class="sw sold"></i> net sales${sc === 'all' ? '' : ' (best sellers)'}${noBars ? '' : ' <i class="sw lost"></i> missed sales'}${months.some((m) => m.days < 28) ? ' · * part of the month' : ''}${agencyStart() ? ' · <i class="sw st"></i> we started' : ''}</span></div><div id="brand-chart">${chart(months, 600)}</div></div>
           <div class="panel"><div class="panel-head"><h2>Which ${noun} ran out, and when</h2><span class="muted small">Empty days each month. Darker = longer. Tap a month to open it.</span></div>
-            ${paid.length ? `<div class="heat" style="--mcols:${ms.length}"><div class="hrow hhead"><span></span>${ms.map((k) => `<button class="hm" data-month="${k}" title="${esc(monthText(months[ms.indexOf(k)]))}">${shortLabel(k, ms)}</button>`).join('')}<span class="r" title="${esc(span(h.from, h.through))}">Missed</span></div>
-              ${paid.slice(0, top).map((p) => `<div class="hrow"><span class="hp" data-product="${esc(p.variantId)}" tabindex="0" role="button">${SW_PROD.cell(noSku(p), { size: 32, sub: rankChip(rankOf(p)), extra: topUp(p) + offSale(p) })}</span>${ms.map((k) => { const x = p.months && p.months[k]; const d = x ? x.daysOut : 0; return `<span class="hc h${heat(d)}" data-month="${k}" title="${esc(x && d ? `${p.name}: ${nDays(d)} empty in ${monthName(k)} (${x.range}). ${counted(x) ? `About ${exact(counted(x))} missed` : 'No ₹'}.` : `${p.name}: in stock all of ${monthName(k)}`)}">${d ? Math.round(d) || '½' : ''}</span>`; }).join('')}<span class="r hv"><b class="lostv">${money(counted(p))}</b><small class="ph-only"> missed</small></span></div>`).join('')}
+            ${paid.length ? `<div class="heat${none0 ? ' nomiss' : ''}" style="--mcols:${ms.length}"><div class="hrow hhead"><span></span>${ms.map((k) => `<button class="hm" data-month="${k}" title="${esc(monthText(months[ms.indexOf(k)]))}">${shortLabel(k, ms)}</button>`).join('')}${none0 ? '' : `<span class="r" title="${esc(span(h.from, h.through))}">Missed</span>`}</div>
+              ${paid.slice(0, top).map((p) => `<div class="hrow"><span class="hp" data-product="${esc(p.variantId)}" tabindex="0" role="button">${SW_PROD.cell(noSku(p), { size: 32, sub: rankChip(rankOf(p)), extra: topUp(p) + offSale(p) })}</span>${ms.map((k) => { const x = p.months && p.months[k]; const d = x ? x.daysOut : 0; return `<span class="hc h${heat(d)}" data-month="${k}" title="${esc(x && d ? `${p.name}: ${nDays(d)} empty in ${monthName(k)} (${x.range}). ${counted(x) ? `About ${exact(counted(x))} missed` : 'No ₹'}.` : `${p.name}: in stock all of ${monthName(k)}`)}">${d ? Math.round(d) || '½' : ''}</span>`; }).join('')}${none0 ? '' : `<span class="r hv">${nc(p) ? '<small class="muted nc">not counted yet</small>' : `<b class="lostv">${money(counted(p))}</b><small class="ph-only"> missed</small>`}</span>`}</div>`).join('')}
               ${paid.length > 12 ? `<div class="more"><button class="btn ghost" id="brand-all">${S().brandAll ? 'Show the first 12' : `Show all ${paid.length}`}</button></div>` : ''}</div>` : `<p class="muted">No ${scopeName(sc, true)} carries ₹ in these months.</p>`}
-            ${zeroLine(none, 'zero-year', paid.length > 0)}</div>
+            ${zeroLine(none, 'zero-year', paid.length > 0, !none0)}</div>
         </div>
         ${pastMonths(b, 'year')}
       </div>`;

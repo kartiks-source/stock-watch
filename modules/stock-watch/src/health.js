@@ -103,7 +103,7 @@ function line(s) {
   if (!s || s.seen == null) return null;
   const never = (s.channels || []).filter((c) => c.verdict === 'never'), named = never.filter((c) => SHOPIFY_CHANNELS.has(c.name)).map((c) => c.name), apps = never.length - named.length;
   const parts = [...named.map((n) => `${n} orders`), ...(apps ? [`${apps} checkout app${apps === 1 ? '' : 's'}`] : [])];
-  return `Shopify can see stock-outs for ${Math.round(s.seen * 100)}% of sales.${parts.length ? ` ${parts.join(' and ')} never reduce${parts.length === 1 && apps === 1 ? 's' : ''} stock.` : ''}`;
+  return `Shopify keeps a reliable stock count for ${Math.round(s.seen * 100)}% of sales.${parts.length ? ` ${parts.join(' and ')} never reduce${parts.length === 1 && apps === 1 ? 's' : ''} stock.` : ''}`;
 }
 
 module.exports = { READS, MIN_PIECES, REDUCES, NEVER, QL, Q, window, rowsOf, verdicts, read, due, run, load, summary, line, clear, FILE_NAME, all: () => file().read(), reset: () => file().reset() };

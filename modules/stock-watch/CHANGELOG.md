@@ -3,6 +3,12 @@
 User-facing changes, newest first. Semver: minor when a number's rule changes or a feature lands, patch for fixes. The version in `package.json` matches the top heading. Versions before 0.9.0 were reconstructed from `docs/DEVLOG.md` on 20 Nov 2026 (no tags existed); dates are the DEVLOG dates. Per DEVLOG, nothing from 0.6.0 on has been deployed yet. Since 1.0.0-rc.1, `/health`, `/status` and the page footer show the version and the build's commit (SW-056); `test/docs.test.js` checks the top heading matches `package.json`.
 
 
+## 4.10.3 · 2026-11-29 · when missed sales can't be measured at all: no screens of dashes
+
+- A brand or group where missed sales can't be measured in any month (for example, Shopify doesn't keep a reliable stock count for most of its sales): the home page shows two tiles (Net sales, Empty right now) instead of two boxes of "–"; Past months shows Month, Net sales and Ran out (phones too), with one line pointing to the reason; the month's list shows each product's empty days with no money part and no ₹/Rank switch (by rank); the 12 months' chart is "Net sales each month" when it draws no missed bar; and "Which best sellers ran out, and when" lists every one that ran out with its empty days (no Missed column when no product has ₹; products of a blocked group say "not counted yet" when others have ₹), instead of "No best seller carries ₹". The grey line no longer says "can’t put a price on them" when nothing has a price.
+- The reason line starts "Why:" instead of repeating "can't measure"; the stock-count reason reads "Shopify keeps a reliable stock count for only N% of best-seller sales (we need 80%), so we can’t count a ₹ for their empty days" (months locked with the old words are shown in the new ones; the saved file is not rewritten). The stock-data health line reads "Shopify keeps a reliable stock count for N% of sales."
+- No money changes.
+
 ## 4.10.2 · 2026-11-29 · Empty right now, short on phones
 
 - On phones the "Empty right now" tile says only "₹X a day" under its number (on All products, when only best sellers carry ₹: "₹X a day, best sellers only"), 2 lines instead of 5; computers keep "products · about ₹X a day (best sellers only)". No money changes.

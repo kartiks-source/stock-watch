@@ -83,7 +83,7 @@ test('P3: brand a best shown, a other can’t (G1); b both can’t (G3); c measu
   const a = FX('gate_a.json'), b = FX('gate_b.json'), c = FX('gate_c.json');
   assert.equal(G.decide(a, 'best').show, true); assert.equal(G.decide(a, 'other').code, 'g1'); assert.match(G.decide(a, 'other').reason, /^our estimate came out \d+% too high when checked against real sales on in-stock days$/);
   assert.equal(G.decide(a, 'other', { pretend: { other: { total: 0.2512 } } }).reason, 'our estimate came out 25% too high when checked against real sales on in-stock days', 'the number is the page’s own');
-  assert.equal(G.decide(b, 'best').reason, `Shopify can see stock-outs for ${Math.round(b.seen.best * 100)}% of best-seller sales (needs 80%)`, 'one number on one base');
+  assert.equal(G.decide(b, 'best').reason, `Shopify keeps a reliable stock count for only ${Math.round(b.seen.best * 100)}% of best-seller sales (we need 80%), so we can’t count a ₹ for their empty days`, 'one number on one base');
   assert.equal(G.decide(b, 'best').code, 'g3'); assert.equal(G.decide(b, 'other').code, 'g3'); 
   assert.equal(c.months.find((m) => m.measured).key, '2026-09', 'c: measured from September'); assert.ok(c.months.filter((m) => m.key < '2026-09').every((m) => !m.measured));
   assert.equal(G.decide(c, 'best').code, 'g3'); assert.equal(G.decide(c, 'other').code, 'g4'); assert.match(G.decide(c, 'other').reason, /only 2 full months/);
@@ -120,7 +120,7 @@ test('P2: checkouts that skip stock are "never"; the online store "reduces"; a\'
   assert.equal(H.verdicts([{ sales_channel: 'X', quantity_ordered: '100' }], [{ inventory_app_name: 'X', inventory_change_reason: 'purchase', inventory_adjustment_change: '-30' }]).channels[0].verdict, 'partly');
   /* the "can see" shares: a ≥ 90%, b ≤ 10% (src/truth.js rows on the 12 months; here the gate fixtures' groups) */
   const A = FX('gate_a.json').seen, B = FX('gate_b.json').seen; assert.ok(A.best >= 0.9 && A.other >= 0.9); assert.ok(B.best <= 0.1 && B.other <= 0.1);
-  assert.equal(H.line({ seen: 0.004, channels: b.channels }), 'Shopify can see stock-outs for 0% of sales. 2 checkout apps never reduce stock.', 'apps counted, never named by their ID');
+  assert.equal(H.line({ seen: 0.004, channels: b.channels }), 'Shopify keeps a reliable stock count for 0% of sales. 2 checkout apps never reduce stock.', 'apps counted, never named by their ID');
 });
 
 test('P2 dates: exact store-time days, the 90 full days ending yesterday (never relative ranges), at 23:30 and 00:30 store time', () => {
@@ -234,4 +234,11 @@ test('4.10.1: a month locked with the old in-stock-days words is shown in the ne
   assert.equal(r.months['2026-01'].other.code, 'g1'); assert.equal(JSON.stringify(locked), before, 'locked entries untouched');
   const r2 = G.plan({ days: 400, months: [{ key: '2026-01', closed: true, measured: true }] }, { '2026-01': { ...locked['2026-01'], other: { show: false, code: 'g1', reason: 'tested on in-stock days, our method guesses 12% less than really sold' } } });
   assert.equal(r2.months['2026-01'].other.reason, 'our estimate came out 12% too low when checked against real sales on in-stock days');
+});
+
+test('4.10.3: a month locked with the old "Shopify can see stock-outs" words is shown in the new words', () => {
+  const lk = { '2026-01': { at: 1, measured: true, gap: 0, best: { show: false, code: 'g3', reason: 'Shopify can see stock-outs for 57% of best-seller sales (needs 80%)' }, other: { show: false, code: 'g4', reason: 'only 2 full months so far where product sales match the shop’s total (needs 3)' } } };
+  const r = G.plan({ days: 400, months: [{ key: '2026-01', closed: true, measured: true }] }, lk);
+  assert.equal(r.months['2026-01'].best.reason, 'Shopify keeps a reliable stock count for only 57% of best-seller sales (we need 80%), so we can’t count a ₹ for their empty days');
+  assert.equal(r.months['2026-01'].other.reason, 'only 2 full months so far where product sales match the shop’s total (needs 3)', 'other reasons untouched');
 });
