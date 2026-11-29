@@ -217,8 +217,8 @@ test('1440 + 390: drawer opens at once, fold open by default and remembered, det
     assert.ok(inside, 'the box stays inside the drawer');
     /* keyboard focus on a price month, and a calendar day / stock day */
     await pg.focus('#drawer svg[aria-label="Price paid each month"] g.tipg');
-    await pg.waitForFunction(() => /Paid ₹[\d,]+ with GST|No sales/.test(document.getElementById('ptip').textContent), null, { timeout: 3000 }).catch(() => {});   // the box fills a frame after focus (was flaky)
-    assert.match(await pg.textContent('#ptip'), /(Paid ₹[\d,]+ with GST|No sales).*sold/s);
+    await pg.waitForFunction(() => /Paid ₹[\d,]+ (on average )?with GST|No sales/.test(document.getElementById('ptip').textContent) && !/Busy-month index/.test(document.getElementById('ptip').textContent), null, { timeout: 5000 }).catch(() => {});   // the box fills a frame after focus (was flaky); never read the month box left from the step before
+    { const t = await pg.textContent('#ptip'); assert.ok(/Paid ₹[\d,]+ (on average )?with GST|No sales/.test(t) && /sold/i.test(t) && !/Busy-month index/.test(t), `the price box: ${t}`); }
     const day = await pg.$('#drawer .cal .cd[data-tip]'); await day.scrollIntoViewIfNeeded(); await day.click({ force: true });
     await pg.waitForFunction(() => /In stock all day|Ran out or came back|Out of stock all day/.test(document.getElementById('ptip').textContent), null, { timeout: 2000 }).catch(() => {});
     assert.match(await pg.textContent('#ptip'), /\d+ \w{3} \d{4}(In stock all day|Ran out or came back|Out of stock all day).*sold/s);

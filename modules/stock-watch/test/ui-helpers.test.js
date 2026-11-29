@@ -441,7 +441,8 @@ test('1.3.0: grey parts apart, Top-up from warehouse, "since <date>" for open st
     /* Stock-outs: open stock-outs say since when; the still-out ₹/day is the counted part, the rest apart */
     await pg.goto(base + '/#stockouts'); await pg.waitForSelector('#view .headline h1');
     const txt = await pg.textContent('#view');
-    if (r.stockouts.some((s) => s.open && !s.notSelling)) assert.match(txt, /since (before )?\d+ \w{3}/, `${w}: "since <date>" for an open stock-out`);
+    /* #stockouts opens the brand report now: every product shown as out says since when (the demo moves with today's date, so check what is on the page, not the 30-day report) */
+    for (const c of await pg.$$eval('.ochip.out', (e) => e.map((x) => x.textContent.trim()))) assert.match(c, /^Out (since \d+ \w{3}|now)$/, `${w}: "${c}"`);
     if (t.stillOutPerDayApart > 0) assert.match(await pg.textContent('#still-apart'), /^\+₹[\d,.]+( L)?\/day not counted$/);
     /* drawer: the split in words under the ₹ (touch has no tooltips) */
     const split = r.products.find((p) => p.lost > 0 && p.lost !== p.lostCounted && p.stock != null);
