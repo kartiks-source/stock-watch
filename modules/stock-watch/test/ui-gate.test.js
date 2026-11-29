@@ -170,7 +170,9 @@ test('mixed (best sellers shown, others not): All products: a short headline nam
     if (await pg.$('#brand-all')) { await pg.click('#brand-all'); await pg.waitForTimeout(200); }
     const rows = await pg.$$eval('#olist .orow', (r) => r.map((x) => [x.querySelector('.omoney').textContent.trim(), x.querySelectorAll('.dstrip .d').length]));
     assert.ok(rows.some(([m]) => m === 'not counted yet') && rows.every(([m, d]) => d > 0 && m !== '–'), `blocked rows kept, with their days and "not counted yet", never a bare dash: ${JSON.stringify(rows)} ${await pg.innerText('#olist')}`);
-    assert.match(await pg.innerText('#tile-now'), /a day \(best sellers only\)|all in stock|products$/);
+    const tn = (await pg.innerText('#tile-now small')).trim();
+    assert.match(tn, w < 760 ? /^(₹[\d.,]+(k| lakh)? a day, best sellers only|products( · all in stock)?)$/ : /^(products · about ₹[\d.,]+(k| lakh)? a day \(best sellers only\)|products( · all in stock)?)$/, `${w}: ${tn}`);
+    if (w < 760) { const [hh, lh] = await pg.$eval('#tile-now small', (e) => [e.getBoundingClientRect().height, parseFloat(getComputedStyle(e).lineHeight) || 16]); assert.ok(hh <= lh * 2 + 1, `phone: Empty right now in 2 lines (${hh}px)`); }
     assert.ok(!/Shopify can see stock-outs for 100% of sales/.test(await pg.innerText('.brand-h')), 'no box at 100% (here: none read)');
     assert.match(await pg.innerText('#tile-missed'), /₹[\d.,]+(k| lakh)?\s*best sellers only/);
     assert.ok((await pg.$$eval('.ptable small.bo', (e) => e.length)) > 0, 'Past months: the best sellers\' ₹, labelled');
