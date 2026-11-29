@@ -3,6 +3,10 @@
 User-facing changes, newest first. Semver: minor when a number's rule changes or a feature lands, patch for fixes. The version in `package.json` matches the top heading. Versions before 0.9.0 were reconstructed from `docs/DEVLOG.md` on 20 Nov 2026 (no tags existed); dates are the DEVLOG dates. Per DEVLOG, nothing from 0.6.0 on has been deployed yet. Since 1.0.0-rc.1, `/health`, `/status` and the page footer show the version and the build's commit (SW-056); `test/docs.test.js` checks the top heading matches `package.json`.
 
 
+## 4.10.2 · 2026-11-29 · Empty right now, short on phones
+
+- On phones the "Empty right now" tile says only "₹X a day" under its number (on All products, when only best sellers carry ₹: "₹X a day, best sellers only"), 2 lines instead of 5; computers keep "products · about ₹X a day (best sellers only)". No money changes.
+
 ## 4.10.1 · 2026-11-29 · All products: no blank boxes, plain reason
 
 - On All products of a brand where only best sellers can be measured: the headline is short and says whose money it is ("The N best sellers among them missed about ₹X"); the reason the rest has no ₹ is its own line in plain words ("Other products aren’t counted yet: our estimate came out 30% too high when checked against real sales on in-stock days"). The blank "Net sales if in stock" tile and, when every month is best sellers only, the blank If in stock and % of sales columns are gone. A past month blocked by its own check says so instead of today's reason. The 12 months say "in the months we can measure" when some months are left out.

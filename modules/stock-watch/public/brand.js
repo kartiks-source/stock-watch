@@ -247,7 +247,9 @@
     const sa = scope() === 'all', rows = [...(b.now || []), ...(sa ? b.nowAll || [] : [])].filter((p) => p.out && !p.inactive && !p.allApart), n = rows.length;
     const perDay = rows.reduce((s, p) => s + (p.costPerDay || 0), 0);   // the same ₹ a day as Out now
     const gn = (b.gate && b.gate.now) || {}, part = sa && !!gn.best && !!gn.other && gn.best.show !== gn.other.show;   // 4.9.0 (§36): ₹ a day of the group we can measure only
-    return tile('Empty right now', inr.format(n), `${sa ? (n === 1 ? 'product' : 'products') : n === 1 ? 'best seller' : 'best sellers'}${n ? `${perDay > 0 ? ` · about ${rs(perDay)} a day${part ? ` (${gn.best.show ? 'best sellers' : 'other products'} only)` : ''}` : ''}` : ' · all in stock'}`, { cls: n ? 'bad' : '', href: '#best', id: 'tile-now' });
+    const noun = sa ? (n === 1 ? 'product' : 'products') : n === 1 ? 'best seller' : 'best sellers', who = part ? (gn.best.show ? 'best sellers' : 'other products') : '';
+    /* 4.10.2: phones get the short form ("₹4.2k a day, best sellers only"), so the tile is 2 lines, not 5 */
+    return tile('Empty right now', inr.format(n), n && perDay > 0 ? `<span class="m-hide">${noun} · about </span>${rs(perDay)} a day${part ? `<span class="m-hide"> (${who} only)</span><span class="ph-only">, ${who} only</span>` : ''}` : `${noun}${n ? '' : ' · all in stock'}`, { cls: n ? 'bad' : '', href: '#best', id: 'tile-now' });
   }
   /** 4.6.2: ₹ to one decimal (₹40.1 lakh, ₹5.86 Cr), so the tiles and the headline agree and add up on screen */
   const tm = (x) => { if (x === null) return '<span title="can’t be measured yet">–</span>'; const v = +x || 0, t = v >= 1e7 ? `₹${(v / 1e7).toFixed(2)} Cr` : v >= 1e5 ? `₹${(v / 1e5).toFixed(1)} lakh` : rs(v); return `<span title="${exact(v)}">${t}</span>`; };
