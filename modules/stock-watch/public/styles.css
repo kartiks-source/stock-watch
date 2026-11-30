@@ -1333,4 +1333,7 @@ span.linkbtn.nm { display: inline; }   /* the name and its punctuation are one i
 .alerts .anote { margin: 0 0 4px; }
 .alerts .amore { padding: 4px 0; min-height: 0; font-size: 13px; color: var(--brand); text-decoration: underline dotted; }
 @media (max-width: 760px) { .alerts .alist li { padding: 3px 0; font-size: 13px; } .alerts h2 .muted { display: none; } }
-
+/* 4.11.0 (ADR-0021): other products' rough range, grey, apart from the red best-seller ₹ */
+.rg { display: block; color: var(--soft); font-size: 11.5px; font-weight: 500; line-height: 1.3; margin-top: 2px; }
+.rgh { color: var(--soft); font-weight: 500; }
+.roughv { color: var(--soft); font-weight: 600; font-size: 14.5px; }

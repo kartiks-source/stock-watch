@@ -3,6 +3,12 @@
 User-facing changes, newest first. Semver: minor when a number's rule changes or a feature lands, patch for fixes. The version in `package.json` matches the top heading. Versions before 0.9.0 were reconstructed from `docs/DEVLOG.md` on 20 Nov 2026 (no tags existed); dates are the DEVLOG dates. Per DEVLOG, nothing from 0.6.0 on has been deployed yet. Since 1.0.0-rc.1, `/health`, `/status` and the page footer show the version and the build's commit (SW-056); `test/docs.test.js` checks the top heading matches `package.json`.
 
 
+## 4.11.0 · 2026-11-30 · other products: a rough range, apart from best sellers
+
+- On All products of a brand whose best sellers can be measured and whose other products are blocked because our guess ran high on in-stock days: other products now show a grey rough range next to the red best-seller ₹ — in the headline ("The other N: a rough ₹a–b, kept separate."), the Missed tile, Past months and each product row ("rough") — with one line saying why it is a range. High end = our guess; low end = our guess cut by that month's own in-stock check (or the 12 months'), locked when the month closes. Only products whose stock count is trusted. Never added to the best-seller ₹ or any total (LOGIC §39, ADR-0021).
+- Groups blocked for other reasons (stock count, months that don't match the shop, too few products to test) show no range, as before.
+- No money changes: every red figure is the same as before.
+
 ## 4.10.3 · 2026-11-29 · when missed sales can't be measured at all: no screens of dashes
 
 - A brand or group where missed sales can't be measured in any month (for example, Shopify doesn't keep a reliable stock count for most of its sales): the home page shows two tiles (Net sales, Empty right now) instead of two boxes of "–"; Past months shows Month, Net sales and Ran out (phones too), with one line pointing to the reason; the month's list shows each product's empty days with no money part and no ₹/Rank switch (by rank); the 12 months' chart is "Net sales each month" when it draws no missed bar; and "Which best sellers ran out, and when" lists every one that ran out with its empty days (no Missed column when no product has ₹; products of a blocked group say "not counted yet" when others have ₹), instead of "No best seller carries ₹". The grey line no longer says "can’t put a price on them" when nothing has a price.
