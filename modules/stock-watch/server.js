@@ -330,6 +330,7 @@ function truthOf(d, shop = null) {
     if (keep && !readOnly()) { const n = gate.lock(P.add); if (n.length) console.log(`gate: locked ${n.join(', ')}`); }
     const rough = gate.roughs(r, P.months[r.months[r.months.length - 1].key] || {});   // 4.10.0 (§37, ADR-0019): the drawer's rough ₹ where the count is the reason (G3)
     const tg = gate.withhold(r, P.months); for (const x of tg.rows) if (rough.has(x.id)) x.rough = rough.get(x.id);
+    if (tg.gate && r.gateIn && r.gateIn.mix) tg.gate.mix = r.gateIn.mix;   // 4.14.1: the fix list quotes the check's own shares
     return { ...tg, basis: b.basis, on: true };
   });
   if (t.ok && shop && !t.linked) { links.annotate(t.rows, d.catalog, shop); t.linked = true; }

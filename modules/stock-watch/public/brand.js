@@ -303,7 +303,8 @@
     const out = [], h = b.health || {}, ps = b.products || [], pc = (x) => `${Math.round(x * 100)}%`, sc = scope();
     const ch = (h.channels || []).filter((c) => c.verdict === 'never' && c.pieces > 0), all = (h.channels || []).reduce((s2, c) => s2 + (c.pieces || 0), 0), nv = ch.reduce((s2, c) => s2 + c.pieces, 0);
     if (ch.length && all > 0 && nv / all >= 0.1) out.push(`${ch.length === 1 ? 'A sales channel doesn’t lower' : `${ch.length} sales channels don’t lower`} Shopify stock (${pc(nv / all)} of items, 90 days)`);
-    const best = ps.filter((p) => p.best), bs = best.reduce((s2, p) => s2 + Math.max(0, p.sold || 0), 0), sh = (k) => (bs > 0 ? best.filter((p) => p.stockSeen === k).reduce((s2, p) => s2 + Math.max(0, p.sold || 0), 0) / bs : 0);
+    const mx = b.gate && b.gate.mix && b.gate.mix.best, best = ps.filter((p) => p.best), bs = best.reduce((s2, p) => s2 + Math.max(0, p.sold || 0), 0);
+    const sh = (k) => (mx ? mx[k] || 0 : bs > 0 ? best.filter((p) => p.stockSeen === k).reduce((s2, p) => s2 + Math.max(0, p.sold || 0), 0) / bs : 0);   // 4.14.1: the check's own shares (its months, each month's best-seller list)
     if (sh('unsure') >= 0.05) out.push(`${pc(sh('unsure'))} of best-seller sales: count went below zero or doesn’t add up`);
     if (sh('unseen') >= 0.05) out.push(`${pc(sh('unseen'))} of best-seller sales: stock doesn’t go down when sold`);
     if (sh('always') >= 0.05) out.push(`${pc(sh('always'))} of best-seller sales: set to keep selling at 0 (fine for made-to-order only)`);
@@ -312,9 +313,9 @@
     return out.slice(0, 3);
   };
   const fixBlock = (b, sc) => { if (!blocked(b, sc)) return ''; const d = gateOf(b, sc); if (!d || !['g3', 'g4'].includes(d.code)) return ''; const f = fixesOf(b); if (!f.length) return '';   // only where stock or months block the brand (fixing stock can't clear a method-test block)
-    const best = (b.products || []).filter((p) => p.best), bs = best.reduce((s2, p) => s2 + Math.max(0, p.sold || 0), 0), keep = bs > 0 ? best.filter((p) => p.stockSeen === 'always').reduce((s2, p) => s2 + Math.max(0, p.sold || 0), 0) / bs : 0;
+    const mx = b.gate && b.gate.mix && b.gate.mix.best, best = (b.products || []).filter((p) => p.best), bs = best.reduce((s2, p) => s2 + Math.max(0, p.sold || 0), 0), keep = mx ? mx.always || 0 : bs > 0 ? best.filter((p) => p.stockSeen === 'always').reduce((s2, p) => s2 + Math.max(0, p.sold || 0), 0) / bs : 0;
     const foot = keep > 0.2 ? 'Even after these fixes, keep-selling items stop this check reaching 80%.' : 'Fixes count from the day they’re made. Our check looks back 12 months, so expect 6–12 months before this check can pass.';
-    return `<details class="how fixes-d" id="fixes"><summary>What the brand must fix</summary>${d.code === 'g3' && d.reason ? `<p class="muted small">${esc(d.reason.replace(/, so we can’t count a ₹ for their empty days$/, '').replace(/^./, (c) => c.toUpperCase()))}.</p>` : ''}<p class="muted small">Best-seller sales are the last 12 months.</p><ul class="fixes">${f.map((x) => `<li>${esc(x)}</li>`).join('')}</ul><p class="muted small">${esc(foot)}</p></details>`; };
+    return `<details class="how fixes-d" id="fixes"><summary>What the brand must fix</summary>${d.code === 'g3' && d.reason ? `<p class="muted small">${esc(d.reason.replace(/, so we can’t count a ₹ for their empty days$/, '').replace(/^./, (c) => c.toUpperCase()))}.</p>` : ''}<p class="muted small">Shares of best-seller sales, the months our check uses.</p><ul class="fixes">${f.map((x) => `<li>${esc(x)}</li>`).join('')}</ul><p class="muted small">${esc(foot)}</p></details>`; };
   const blocked = (b, sc) => { const d = gateOf(b, sc); return !!d && !bestOnly(b, sc, b.headline && b.headline.best && b.headline.best.lost); };
   const howSure = (b, extra = '') => `<details class="how exp" id="how-sure"><summary>How sure are we?</summary>${extra}${b.rule ? howNew(b) : `<p>A day is “empty” when the shelf was empty all day: nobody could buy it. Half a day when it ran out or came back that day. Money missed = how fast it sells on days it is in stock × the price people paid × empty days, made busier or quieter for the month. All from Shopify’s own sales and stock reports, so every number can be checked there.</p>`}</details>`;
 

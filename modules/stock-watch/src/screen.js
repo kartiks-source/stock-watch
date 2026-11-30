@@ -198,7 +198,7 @@ function between(t, x, from, to, best = false) {
 }
 /** 4.9.0 (§36): what the screens say about the gate: each group now ({ show, code, reason }), and each month's codes. */
 function gateOut(t) {
-  const g = t.gate; return { now: g.now, months: Object.fromEntries(Object.entries(g.months).map(([k, d]) => [k, { best: d.best.show ? null : d.best.code, other: d.other.show ? null : d.other.code, ...(d.other.show ? {} : { otherWhy: d.other.reason || null }) }])) };
+  const g = t.gate; return { now: g.now, ...(g.mix ? { mix: g.mix } : {}), months: Object.fromEntries(Object.entries(g.months).map(([k, d]) => [k, { best: d.best.show ? null : d.best.code, other: d.other.show ? null : d.other.code, ...(d.other.show ? {} : { otherWhy: d.other.reason || null }) }])) };
 }
 /** The period report with its money from the one rule. Mutates and returns rep. */
 /* 4.8.0 (LOGIC §35): set to keep selling at 0 now: no in-stock pace (its days are left out of the speed), so its plain 12-month average, never "No sales lately" */

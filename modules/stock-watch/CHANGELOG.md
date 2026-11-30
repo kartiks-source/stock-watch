@@ -3,6 +3,11 @@
 User-facing changes, newest first. Semver: minor when a number's rule changes or a feature lands, patch for fixes. The version in `package.json` matches the top heading. Versions before 0.9.0 were reconstructed from `docs/DEVLOG.md` on 20 Nov 2026 (no tags existed); dates are the DEVLOG dates. Per DEVLOG, nothing from 0.6.0 on has been deployed yet. Since 1.0.0-rc.1, `/health`, `/status` and the page footer show the version and the build's commit (SW-056); `test/docs.test.js` checks the top heading matches `package.json`.
 
 
+## 4.14.1 · 2026-11-30 · the fix list quotes the check's own numbers
+
+- "What the brand must fix" now takes its shares (stock log doesn't add up, stock doesn't go down when sold, keep selling at 0) from the stock-count check itself — the same months and each month's best-seller list — so the list and the check always agree (they could differ by 10 points before). API: `/api/brand` `gate.mix` = { best, other } → share of the check's ₹ by stock label.
+- No money changes.
+
 ## 4.14.0 · 2026-11-30 · blocked brands get a fix list; the product panel stays open on a computer; print for meetings
 
 - A brand whose missed sales can't be measured because of its stock data: the Missed tile says "can’t measure yet · N fixes ›" (or "why ›"), and opens "What the brand must fix" under the tiles: the stock-count check's own line, then up to 3 causes from the tool's own checks (sales channels that don't lower Shopify stock, best-seller sales whose count goes below zero or doesn't add up, whose stock doesn't go down when sold, or that keep selling at 0), and one honest line on timing ("expect 6–12 months before this check can pass", or "Even after these fixes, keep-selling items stop this check reaching 80%"). Only for stock or months blocks.
