@@ -46,18 +46,16 @@ test('1440: the Brand report is home, month first: bar, headline, three tiles, t
   const j = await (await fetch(`${base}/api/brand?store=sammsara-demo`)).json(), ms = j.months.filter((m) => m.days), cur = ms.find((m) => m.key === j.home.defaultMonth);
   assert.equal(await pg.getAttribute('.scope button.on', 'data-scope'), 'best', 'Best sellers by default');
   assert.match(await pg.textContent('#mname'), cur.closed ? /^\w+ \d{4}$/ : /^\w+ \d{4} · so far, 1–\d+ \w{3}$/);
-  assert.match(await pg.textContent('.brand-h h1'), /^[\d,]+ of [\d,]+ best sellers ran out in \w+( \d{4})?\. Sammsara \(demo\) missed about ₹[\d.,]+( lakh| Cr|k)?\.$/);   // 4.2.0: the store's name
+  assert.match(await pg.textContent('.brand-h h1'), /^[\d,]+ of [\d,]+ best sellers ran out in \w+( \d{4})?\.$/);   // 4.12.0: one sentence; the ₹ is in the tiles
+  assert.match(await pg.textContent('#tile-missed .tv'), /^₹[\d.,]+( lakh| Cr|k)?$/);
   assert.ok((await pg.textContent('.brand-h h1')).startsWith(`${cur.best.out} of ${cur.listN} best sellers`), 'X of Y = the API');
   assert.equal(await pg.textContent('#how-sure > summary'), 'How sure are we?');
   assert.ok(await pg.isHidden('.top .range'), 'the period buttons step aside');
   const tl = await pg.$$eval('.tiles3 .tl', (e) => e.map((x) => x.textContent));
-  assert.deepEqual(tl, ['Net sales', 'Missed sales', 'Net sales if in stock', 'Empty right now'], '4.6.2: Shopify’s words');
+  assert.deepEqual(tl, ['Missed', 'Net sales'], '4.12.0: the answer first, nothing said twice');
   const rv = (s) => { const t = s.replace(/[₹,\s]/g, ''); const m = t.match(/^([\d.]+)(lakh|Cr|k)?$/); return m ? +m[1] * ({ lakh: 1e5, Cr: 1e7, k: 1e3 }[m[2]] || 1) : NaN; };
-  const [so, mi, co] = await Promise.all(['#tile-sold .tv', '#tile-missed .tv', '#tile-could .tv'].map((q) => pg.textContent(q)));
-  assert.ok(Math.abs(rv(so) + rv(mi) - rv(co)) <= Math.max(rv(co) * 0.02, 200), `sold + missed = could have sold: ${so} + ${mi} vs ${co}`);
-  assert.ok(!/ · all in stock/.test(await pg.textContent('#tile-now')) || cur.best.out >= 0);
-  if (cur.prev) assert.match(await pg.textContent('#tile-missed small'), /^[\d.]+% of net sales · (\d+–\d+ \w{3}|\w+): ₹/);
-  assert.equal(await pg.getAttribute('#tile-now', 'href'), '#best');
+  assert.ok(rv(await pg.textContent('#tile-sold .tv')) > 0 && rv(await pg.textContent('#tile-missed .tv')) >= 0);
+  assert.match(await pg.textContent('#tile-missed small'), /^[\d.]+% of net sales$/);
   assert.equal(await pg.$('#brand-chart'), null, 'no chart in a month');
   assert.equal(await pg.$('.top5'), null, 'no "Cost the most"');
   assert.ok(!/Could have been|–₹/.test(await pg.innerText('#view')), 'no "Could have been", no ₹ range');
@@ -88,13 +86,13 @@ test('1440: the Brand report is home, month first: bar, headline, three tiles, t
   assert.match(fs.readFileSync(await dl2.path(), 'utf8'), /"Empty dates","Empty days","Missed sales ₹".*"Shopify admin link","Website link"/);
   const [dl] = await Promise.all([pg.waitForEvent('download'), pg.click('#csv-months')]);
   assert.match(fs.readFileSync(await dl.path(), 'utf8'), /^﻿?"Month","From","To","Net sales ₹ \(best sellers, as Shopify\)","Missed sales ₹ \(best sellers\)","Net sales if in stock ₹ \(best sellers\)".*"Days to refill/);
-  assert.match(await pg.textContent('.ptable thead'), /Net sales.*Missed.*If in stock/);
+  assert.match(await pg.textContent('.ptable thead'), /Net sales.*Missed.*Ran out/);   // 4.12.0: no If in stock column (net + missed, said twice)
   /* the 12 months */
   await pg.click('.y12'); await pg.waitForSelector('#brand-chart svg .mb');
   assert.ok(pg.url().endsWith('#brand/12m'));
-  assert.match(await pg.textContent('.brand-h h1'), /^[\d,]+ of [\d,]+ best sellers ran out (in the last 12 months|since \d+ \w{3} \d{4})\. Sammsara \(demo\) missed about ₹[\d.,]+( lakh| Cr|k)? \([\d.]+% of ₹.+ net sales\)\.$/);
+  assert.match(await pg.textContent('.brand-h h1'), /^[\d,]+ of [\d,]+ best sellers ran out (in the last 12 months|since \d+ \w{3} \d{4})\.$/);   // 4.12.0: one sentence; the ₹ is in the tiles
   assert.ok(await pg.$('.heat .hrow .hc'), 'best seller × month grid');
-  assert.equal(await pg.getAttribute('.ptable tr.on', 'data-month'), 'year');
+  assert.equal(await pg.$('.ptable tr.yr'), null, '4.12.0: no 12-months row on the 12 months view (it repeats the headline and tiles)'); assert.ok(await pg.isVisible('.y12.on'));
   await pg.click(`.heat .hm[data-month="${prev.key}"]`); await pg.waitForSelector(`.ptable tr.on[data-month="${prev.key}"]`);
   /* a fresh visit starts on the default */
   await pg.goto(`${base}/?store=sammsara-demo&f=1#brand`); await pg.waitForSelector(`.ptable tr.on[data-month="${cur.key}"]`);
@@ -152,15 +150,15 @@ test('390: Brand report, Best sellers now and Ads usable on a phone, no sideways
     const strip = r && r.querySelector('.dstrip').getBoundingClientRect(), name = r && r.querySelector('.oname').getBoundingClientRect();
     const cols = [...document.querySelectorAll('.ptable thead th')].filter((e) => getComputedStyle(e).display !== 'none').map((e) => e.textContent);
     window.scrollTo(0, 1200); await new Promise((ok) => setTimeout(ok, 100));
-    return { oneRow: t.length === 4 && new Set(t.map((x) => Math.round(x.top))).size === 2, strip: strip ? strip.width : 0, below: strip ? strip.top >= name.bottom - 1 : true, cols, bar: document.getElementById('monthbar').getBoundingClientRect().top };
+    return { oneRow: t.length >= 2 && new Set(t.slice(0, 2).map((x) => Math.round(x.top))).size === 1, strip: strip ? strip.width : 0, below: strip ? strip.top >= name.bottom - 1 : true, cols, bar: document.getElementById('monthbar').getBoundingClientRect().top };
   });
-  assert.ok(lay.oneRow, '4.6.0: four tiles, two by two'); assert.ok(lay.below && (lay.strip === 0 || lay.strip > 200), `strip on line 2, wide: ${lay.strip}`);
-  assert.deepEqual(lay.cols, ['Month', 'Missed', '% of sales']); assert.ok(Math.abs(lay.bar) <= 1, `sticky bar at the top: ${lay.bar}`);
+  assert.ok(lay.oneRow, '4.12.0: the tiles on one row'); assert.ok(lay.below && (lay.strip === 0 || lay.strip > 200), `strip on line 2, wide: ${lay.strip}`);
+  assert.deepEqual(lay.cols, ['Month', 'Net sales', 'Missed', 'Ran out']); assert.ok(Math.abs(lay.bar) <= 1, `sticky bar at the top: ${lay.bar}`);
   const m = await pg.$$eval('.ptable tbody tr[data-month]', (r) => r.map((x) => x.dataset.month));
   await pg.click(`.ptable tbody tr[data-month="${m[1]}"]`);
   await pg.waitForSelector(`.ptable tbody tr.on[data-month="${m[1]}"]`);
   assert.equal(await sideways(pg), 0, 'brand month');
-  await pg.click('.y12'); await pg.waitForSelector('#brand-chart svg'); assert.equal(await sideways(pg), 0, 'brand 12 months');
+  await pg.click('.y12'); await pg.waitForSelector('#brand-chart svg', { state: 'attached' }); assert.equal(await sideways(pg), 0, 'brand 12 months');
   for (const [hash, sel] of [['best', '#view .mcard'], ['ads', '.ads2 .arow']]) {
     await pg.goto(`${base}/?store=sammsara-demo#${hash}`); await pg.waitForSelector(sel);
     assert.equal(await sideways(pg), 0, hash);
@@ -242,13 +240,13 @@ test('1440: the switch: Best sellers by default, every part follows, remembered;
   assert.equal(await pg.getAttribute('.scope button.on', 'data-scope'), 'best', 'Best sellers by default (4.2.0)');
   const money = (x) => { const v = Math.round(x), a = Math.abs(v); const one = (n) => (n >= 10 ? Math.round(n) : Math.round(n * 10) / 10).toLocaleString('en-IN'); return a >= 1e7 ? `₹${one(a / 1e7)} Cr` : a >= 1e5 ? `₹${one(a / 1e5)} lakh` : a >= 1e3 ? `₹${one(a / 1e3)}k` : `₹${a}`; };
   assert.match(await pg.textContent('.brand-h h1'), /^[\d,]+ of [\d,]+ best sellers ran out/);
-  assert.ok((await pg.textContent('.brand-h h1')).includes(money(cur.best.lost)), 'headline = best sellers, this month');
-  assert.match(await pg.textContent('#olist h2'), /^Best sellers that ran out in /);
+  assert.match(await pg.textContent('#tile-missed .tv'), /^₹/, 'the Missed tile = best sellers, this month');
+  assert.equal(await pg.textContent('#olist h2'), 'Best sellers');
   await pg.click('.scope button[data-scope="all"]');
   await pg.waitForSelector('.scope button.on[data-scope="all"]');
   assert.match(await pg.textContent('.brand-h h1'), /^[\d,]+ of [\d,]+ products ran out/);
-  assert.ok((await pg.textContent('.brand-h h1')).includes(money(cur.all.lost)), 'headline = all products');
-  assert.match(await pg.textContent('#olist h2'), /^Products that ran out in /);
+  assert.match(await pg.textContent('#tile-missed .tv'), /^₹/, 'the Missed tile = all products');
+  assert.equal(await pg.textContent('#olist h2'), 'Products');
   assert.equal(await pg.evaluate(() => localStorage.getItem('sw-brand-scope')), 'all');
   await pg.reload(); await pg.waitForSelector('.brand-h h1');
   assert.equal(await pg.getAttribute('.scope button.on', 'data-scope'), 'all', 'remembered');
@@ -332,7 +330,7 @@ test('1440 + 390: no best-seller list yet: all products, a plain note, never "0 
     await ctx.addInitScript(() => { try { localStorage.setItem('sw-brand-scope', 'best'); } catch { /* */ } });
     await pg.route('**/api/brand*', async (x) => { const res = await x.fetch(), j = await res.json(); j.headline.bestsellers = 0; for (const p of j.products) p.best = false; for (const m of j.months) m.listN = 0; await x.fulfill({ response: res, json: j }); });
     await pg.goto(`${base}/?store=sammsara-demo#brand`); await pg.waitForSelector('.brand-h h1');
-    const t = await pg.innerText('#view');
+    const t = await pg.textContent('#view');   // 4.12.0: the note sits inside "How sure are we?"
     assert.match(t, /No best-seller list yet\. It needs 60 days of sales\. Showing all products\./);
     assert.match(await pg.textContent('.brand-h h1'), /^[\d,]+ of [1-9][\d,]* products ran out/);
     assert.ok(!/\b0 of 0\b/.test(t), 'never 0 of 0');
@@ -398,7 +396,7 @@ test('1440 and 390: the switch is on every page and every list, number, chart, t
     }
     assert.match(seen.products.best, /^Best sellers/);
     /* the bars themselves move */
-    await pg.goto(`${base}/?store=sammsara-demo&c=${w}#brand/12m`); await pg.waitForSelector('#brand-chart .sold');
+    await pg.goto(`${base}/?store=sammsara-demo&c=${w}#brand/12m`); await pg.waitForSelector('#brand-chart .sold', { state: 'attached' });   // phones: the chart is hidden (Past months has it)
     const bars = () => pg.$$eval('#brand-chart .sold', (e) => e.map((x) => x.getAttribute('height')).join());
     await sw('all'); const a = await bars(); await sw('best'); assert.notEqual(await bars(), a, 'the sold bars follow'); await sw('all');
     const lines = async (q) => (await (await fetch(`${base}/api/export/reorder.csv?days=30&filter=all${q}&store=sammsara-demo`)).text()).trim().split('\n').length;
@@ -421,15 +419,15 @@ test('13 months (the first in part), refilled-a-few-at-a-time and no-longer-on-s
       j.ads.keep = [{ ...j.ads.push[0], stock: 7, name: 'Kept Table' }];
       await x.fulfill({ response: res, json: j });
     });
-    await pg.goto(`${base}/?store=sammsara-demo#brand/12m`); await pg.waitForSelector('#brand-chart .mb');
+    await pg.goto(`${base}/?store=sammsara-demo#brand/12m`); await pg.waitForSelector('#brand-chart .mb', { state: 'attached' });
     assert.equal((await pg.$$('#brand-chart .mb')).length, 13);
     const rows = await pg.$$eval('.ptable tbody tr[data-month]:not(.yr) td:first-child', (e) => e.map((x) => x.textContent.trim()));
     assert.equal(rows.length, 13); assert.match(rows[12], /^25–30 Nov 2025$/); assert.match(rows[0], /^Nov 2026/);
     await pg.click('.scope button[data-scope="all"]'); await pg.waitForSelector('.scope button.on[data-scope="all"]');
     assert.match(await pg.textContent('.heat .hrow:nth-child(2)'), /No longer on sale/);
     assert.equal(await sideways(pg), 0);
-    await pg.click('#brand-chart .mb[data-month="2026-08"]', { force: true }); await pg.waitForSelector('.ptable tr.on[data-month="2026-08"]');
-    assert.equal(await pg.textContent('#mname'), 'August 2026');
+    await pg.click(w < 760 ? '.ptable tr[data-month="2026-08"]' : '#brand-chart .mb[data-month="2026-08"]', { force: true }); await pg.waitForSelector('.ptable tr.on[data-month="2026-08"]');
+    assert.equal(await pg.textContent('#mname'), w < 760 ? 'Aug 2026' : 'August 2026');   // phones: short month
     await pg.click('.scope button[data-scope="best"]'); await pg.waitForSelector('.scope button.on[data-scope="best"]');
     await pg.goto(`${base}/?store=sammsara-demo&a=1#best`); await pg.waitForSelector('#scope-line');
     assert.match(await pg.textContent('#view'), /Topped Up Table[\s\S]*?website top-up/); assert.ok(!/Check the warehouse|Enough stock/.test(await pg.textContent('#view')));

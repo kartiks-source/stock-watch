@@ -107,8 +107,7 @@ test('1440 + 390: the brand page says "· N of them: Shopify’s stock count is 
       const t = await pg.innerText('.brand-h h1'), hh = await pg.evaluate(() => document.querySelector('.brand-h h1').getBoundingClientRect().height);
       heights[`${w}|${n}`] = hh;
       if (!n) { assert.ok(!/unreliable/.test(await pg.innerText('.brand-h')), t); assert.equal(await pg.$('#cant-see-ph'), null); }
-      else if (w >= 760) { assert.match(t, /^[\d,]+ of [\d,]+ best sellers ran out in \w+( \d{4})? · 3 of them: Shopify’s stock count is unreliable\. /); assert.ok(await pg.isHidden('#cant-see-ph')); }
-      else { assert.ok(!/unreliable/.test(t), 'not in the phone headline'); assert.equal(await pg.innerText('#cant-see-ph'), '3 of them: Shopify’s stock count is unreliable.'); }
+      else { assert.ok(!/unreliable/.test(t), '4.12.0: never in the headline'); assert.match(await pg.textContent('#how-sure'), /3 of them: Shopify’s stock count is unreliable\./, 'under "How sure are we?"'); }
       if (n) {
         await pg.click('.scope button[data-scope="all"]'); await pg.waitForFunction(() => /products ran out/.test(document.querySelector('.brand-h h1').textContent));
         assert.ok(!/unreliable/.test(await pg.innerText('.brand-h')), 'All products: not shown');

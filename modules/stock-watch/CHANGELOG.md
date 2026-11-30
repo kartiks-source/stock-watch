@@ -3,6 +3,16 @@
 User-facing changes, newest first. Semver: minor when a number's rule changes or a feature lands, patch for fixes. The version in `package.json` matches the top heading. Versions before 0.9.0 were reconstructed from `docs/DEVLOG.md` on 20 Nov 2026 (no tags existed); dates are the DEVLOG dates. Per DEVLOG, nothing from 0.6.0 on has been deployed yet. Since 1.0.0-rc.1, `/health`, `/status` and the page footer show the version and the build's commit (SW-056); `test/docs.test.js` checks the top heading matches `package.json`.
 
 
+## 4.12.0 · 2026-11-30 · a simpler brand page, held to measured limits
+
+- The brand page says one thing per screen: the headline is one sentence ("18 of 52 best sellers ran out in November."); the money is in the tiles (Missed first, in red; other products' rough range in grey when there is one; Net sales); everything that explains (why a figure is held back or rough, the method, the scorecard, notes) sits under one closed "How sure are we?".
+- Gone because they said something twice: the money sentence in the headline, "Net sales if in stock" (net + missed), Empty right now (Out now's job), the Out-since chip (the day strip says it), the sum under each row's ₹ (in the product panel), the If in stock and % columns, the 12-months row on the 12 months view, the list title's month.
+- Past months: one line a month, one figure a cell, one unit down each column (₹0.7 lakh beside ₹1.2 lakh, never ₹74k), the same text as the tiles. Products that ran out with no ₹ are one closed line ("+36 more ran out with no ₹").
+- Phones: names on one line, no CSV or sort buttons, a one-line legend, a short month bar ("Nov 2026 · so far"), the 12-month chart left to computers, 32 px day cells, 11 px navigation labels.
+- A brand whose missed sales can't be measured says so in the Missed tile ("can’t measure yet"), not with dashes.
+- docs/UI-CHECK.md and test/ui-budget.test.js: hard limits measured in a browser at 390 and 1440 in every gate state (headline lines, nothing but one link before the tiles, one-line tiles and rows, row heights, words before the first product, text ≥ 11 px, tap targets ≥ 32 px, one unit per column, the same figure the same everywhere, no repeated row); a page over budget fails the build.
+- No money changes.
+
 ## 4.11.0 · 2026-11-30 · other products: a rough range, apart from best sellers
 
 - On All products of a brand whose best sellers can be measured and whose other products are blocked because our guess ran high on in-stock days: other products now show a grey rough range next to the red best-seller ₹ — in the headline ("The other N: a rough ₹a–b, kept separate."), the Missed tile, Past months and each product row ("rough") — with one line saying why it is a range. High end = our guess; low end = our guess cut by that month's own in-stock check (or the 12 months'), locked when the month closes. Only products whose stock count is trusted. Never added to the best-seller ₹ or any total (LOGIC §39, ADR-0021).
