@@ -44,7 +44,7 @@ test('1440: Returns % column (amber at 15%+), High returns chip, drawer line', o
   const cells = await pg.$$eval('#view table tbody tr', (rows) => rows.map((r) => r.cells[[...r.closest('table').tHead.rows[0].cells].findIndex((c) => c.dataset.k === 'returnPct')]?.textContent));
   assert.ok(cells.length > 0 && cells.every((c) => parseFloat(c) >= 15), `every row 15%+: ${cells.join(' ')}`);
   await pg.click('#view table tbody tr');
-  await pg.waitForSelector('#more-nums'); await pg.click('#more-nums > summary'); await pg.waitForSelector('#returns-tile');   // 4.13.0: under More numbers
+  await pg.waitForSelector('#more-nums'); await pg.evaluate(() => { document.getElementById('more-nums').open = true; }); await pg.waitForSelector('#returns-tile');   // under More numbers (open on a computer)
   assert.match(await pg.textContent('#returns-tile'), /^Cancelled or refunded[\d.]+%last 30 days: [\d,]+ of [\d,]+ ordered(, [\d,]+ cancelled)? · ₹.+ back$/);   // 1.4.1: a key number in the profile
   assert.equal(await sideways(pg), 0);
   assert.deepEqual(pg.errors, []);

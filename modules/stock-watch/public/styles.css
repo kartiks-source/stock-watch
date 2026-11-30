@@ -1386,3 +1386,20 @@ details.alerts:not([open]) > :not(summary) { display: none; }   /* a closed line
 .st.g-today { background: #EEF1F5; color: var(--ink); }   /* "Out" / "Out since …" in ink: red is for money */
 .mfacts .st.g-week { background: #EEF1F5; color: var(--ink); }
 .sw.in { background: #E3E7ED; }   /* the legend matches the grey in-stock cells */
+/* 4.14.0: the brand's fix list, inside "How sure are we?" */
+.fixlink { color: var(--brand); font-weight: 600; } ul.fixes { margin: 4px 0 6px; padding-left: 18px; } ul.fixes li { margin: 2px 0; }
+#fixes { scroll-margin-top: 140px; }
+/* 4.14.0: print = a clean one-pager for meetings (Cmd/Ctrl+P): no navigation, controls or closed sections */
+@media print {
+  .rail, .top, .storebar, .monthbar .mstep, .y12, .scope, .scope-top, .tb, .osort, button, .more, #csv-month, #csv-months, .foot, footer, #alerts, details:not([open]) { display: none !important; }
+  body, .page, .card, .panel { background: #fff !important; box-shadow: none !important; }
+  .shell, .wrap, main { margin: 0 !important; padding: 0 !important; max-width: none !important; }
+  .panel { break-inside: avoid; border: 1px solid #ddd; }
+}
+/* 4.14.0 round 2 */
+.how { min-width: 0; overflow-wrap: anywhere; } .how table { display: block; max-width: 100%; overflow-x: auto; }
+details.fixes-d { margin: 8px 0 0; } details.fixes-d > summary { min-height: 40px; display: flex; align-items: center; color: var(--brand); font-weight: 600; cursor: pointer; }
+@media (max-width: 759.98px) { .mcard:has(.prod) .mfacts .st.g-today { color: var(--ink); } .mcard:has(.prod) .mfacts .st.g-week { color: var(--ink); } }
+@media print { .brand-h h1::before { content: attr(data-store) " · "; } }
+.ponly { display: none; } @media print { .fixlink { display: none; } .ponly { display: inline; } }
+

@@ -202,9 +202,9 @@ test('1440 + 390: drawer opens at once, fold open by default and remembered, det
     await pg.click(w < 760 ? '#view .mcard' : '#view table[data-table="best"] tbody tr');
     await pg.waitForSelector('#drawer .phero', { timeout: 300 });   // the header is there before the profile arrives
     await pg.waitForSelector('#drawer .pstory');
-    assert.equal(await pg.$eval('#hour-fold', (d) => d.open), false, '4.13.0: closed by default');
+    assert.equal(await pg.$eval('#hour-fold', (d) => d.open), w >= 760, '4.14.0: open on a computer, closed on a phone');
     await pg.click('#hour-fold summary');
-    await pg.waitForFunction(() => localStorage.getItem('sw-hourfold') === 'open');   // opening it is remembered   // the toggle event comes a moment after the click
+    await pg.waitForFunction((x) => localStorage.getItem('sw-hourfold') === x, w >= 760 ? 'closed' : 'open');   // the change is remembered   // the toggle event comes a moment after the click
     await pg.evaluate(() => document.querySelectorAll('#drawer details.sec').forEach((d) => { d.open = true; }));   // 4.13.0: price and stock level are folded; open them as a person would
     await pg.evaluate(async () => { const c = document.querySelector('.drawer-card'); for (let y = 0; y < c.scrollHeight; y += 300) { c.scrollTop = y; await new Promise((r) => setTimeout(r, 40)); } c.scrollTop = 0; });
     await pg.evaluate(() => document.querySelectorAll('#drawer details.sec').forEach((d) => { d.open = true; }));
@@ -231,7 +231,7 @@ test('1440 + 390: drawer opens at once, fold open by default and remembered, det
     /* reopen: the fold stays closed on this browser */
     await pg.click(w < 760 ? '#view .mcard' : '#view table[data-table="best"] tbody tr');
     await pg.waitForSelector('#hour-fold');
-    assert.equal(await pg.$eval('#hour-fold', (d) => d.open), true, 'opening it is remembered');
+    assert.equal(await pg.$eval('#hour-fold', (d) => d.open), w < 760, 'the change is remembered');
     assert.equal(await sideways(pg), 0);
     assert.deepEqual(pg.errors, []);
     await pg.context().close();

@@ -1024,7 +1024,7 @@
   const nowHtmlOf = (p, prof) => (!p ? '' : p.stock != null && p.stock <= 0 ? `<span class="st g-today">Out${prof && prof.ok && prof.outs.open && prof.outs.since ? ` since ${esc(dateShort(Date.parse(prof.outs.since + 'T12:00:00Z') - off()))}` : p.outSince ? ` since ${esc(dateShort(p.outSince))}` : ''}</span>` : p.stock != null ? `<span class="st ok">In stock · ${inr.format(p.stock)}</span>` : '');
   const extraSt = (p) => (p && (p.status === 'Inactive' || p.allocation || p.mkt === 'pause') && !(p.stock != null && p.stock <= 0) ? status(p) : '');   // 4.13.0: one status pill (Out since … says Out)
   const HOUR_FOLD = 'sw-hourfold';   // 'closed' when the reader closed "Last N days, to the hour" (this browser)
-  const hourFoldOpen = () => { try { return localStorage.getItem(HOUR_FOLD) === 'open'; } catch { return false; } };   // 4.13.0: closed unless the reader opened it before
+  const hourFoldOpen = () => { try { const v = localStorage.getItem(HOUR_FOLD); if (v) return v === 'open'; } catch { /* private window */ } return matchMedia('(min-width: 760px)').matches; };   // 4.14.0: open on a computer (sidebar), closed on a phone; remembered
   async function openProduct(id) {
     const dr = $('#drawer'), body = $('#drawer-body');
     if (dr.hidden) { try { history.pushState({ drawer: 1 }, ''); } catch { /* sandboxed */ } }   // Back closes the drawer

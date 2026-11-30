@@ -89,7 +89,7 @@
       ${noPace(prof) ? kv('Sells', esc(pace(avgPace(prof))), `${inr.format(prof.sold.units)} sold in the 12 months`, '', 'sells-tile') : kv('Sells, on days in stock', esc(pace(speed(prof))), `${(Math.round(speed(prof) * 100) / 100).toLocaleString('en-IN')} a day · ${inr.format(Math.round(speed(prof) * 30.4))} a month`, '', 'sells-tile')}
       ${stockNow}
     </div>
-    <details class="fold more-nums" id="more-nums"><summary><b>More numbers</b></summary><div class="kgrid">
+    <details class="fold more-nums" id="more-nums" data-sec="${secKey('More numbers')}"${secOpen('More numbers', false) ? ' open' : ''}><summary><b>More numbers</b></summary><div class="kgrid">
       ${kv('Net sales, 12 months', `${inr.format(prof.sold.units)} · ${money(prof.sold.value)}`, `${n1(prof.share)}% of the store’s sales`)}
       ${blind(prof) ? kv('On the shelf', 'not known', '', '', 'shelf-tile') : kv('On the shelf', `${prof.inStock.pct ?? '–'}% of ${prof.inStock.of >= 330 ? 'the year' : 'the days'}`, `${inr.format(Math.round(prof.inStock.days))} of ${inr.format(prof.inStock.of)} days in stock`, '', 'shelf-tile')}
       ${prof.could != null ? (blind(prof) ? kv('Net sales if in stock', 'not known', STOCKOUTS, '', 'could-tile') : kv('Net sales if in stock', money(prof.could), `net sales ${rs(prof.sold.value)} + missed ${rs(prof.missed.value)}`, '', 'could-tile')) : ''}
@@ -215,7 +215,11 @@
       <details class="fold"><summary><b>Check it yourself in Shopify</b></summary><ul class="why-check"><li><b>Empty days:</b> the product → Inventory → Adjustment history. Look at “Available”, not “On hand”.${adm}</li><li><b>Pieces and price:</b> Analytics → Reports → Sales by product variant, same dates. Net sales ÷ net items sold.</li><li><b>Money missed:</b> Shopify has no such number. It is steps 1 to 3 multiplied.</li></ul></details></details>`;
   }
   /** 4.13.0 (docs/UI-CHECK.md): a section closed by default — its h2 becomes the tap line */
-  const fold = (html) => { if (!html || !/^\s*<section class="panel/.test(html)) return html || ''; const m = html.match(/<h2>(.*?)<\/h2>/); return html.replace(/^\s*<section class="panel([^"]*)"([^>]*)>/, `<details class="panel fold sec$1"$2><summary><b>${m ? m[1] : 'More'}</b></summary>`).replace(/<\/section>\s*$/, '</details>'); };
+  /* 4.14.0: a section is open on a computer (the panel is a sidebar), closed on a phone; whatever the reader opens or closes is remembered */
+  const secKey = (t) => `sw-sec-${String(t).toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+  const secOpen = (t, def = null) => { try { const v = localStorage.getItem(secKey(t)); if (v) return v === 'open'; } catch { /* private window */ } return def != null ? def : matchMedia('(min-width: 760px)').matches; };
+  const fold = (html) => { if (!html || !/^\s*<section class="panel/.test(html)) return html || ''; const m = html.match(/<h2>(.*?)<\/h2>/), t = m ? m[1] : 'More'; return html.replace(/^\s*<section class="panel([^"]*)"([^>]*)>/, `<details class="panel fold sec$1"$2 data-sec="${secKey(t)}"${secOpen(t) ? ' open' : ''}><summary><b>${t}</b></summary>`).replace(/<\/section>\s*$/, '</details>'); };
+  document.addEventListener('toggle', (e) => { const d = e.target; if (d && d.dataset && d.dataset.sec) { try { localStorage.setItem(d.dataset.sec, d.open ? 'open' : 'closed'); } catch { /* private window */ } } }, true);
   function body(prof, p, order = '') {
     if (!prof || !prof.ok) return order + (prof && prof.reason === 'unsure' ? '<p class="note">Shopify’s stock log doesn’t add up for this product, so its 12 months aren’t shown.</p>' : '<p class="muted small">The 12-month profile appears once Shopify’s reports are read (after the next pull).</p>');
     return `${story(prof)}${grid(prof, p)}${order}
@@ -224,7 +228,7 @@
         <p class="muted small"><i class="sw sold"></i> sold <i class="sw ghost"></i> would have sold while out <i class="sw out"></i> empty days${prof.season ? ' <i class="sw line"></i> busy-month line (×1 = normal)' : ''}</p></section>
       ${calendar(prof)}
       ${fold(priceBlock(prof))}
-      <details class="panel fold sec" id="stock-sec"><summary><b>Stock level</b></summary><div class="panel-head"><h2>Stock level</h2><span class="muted small">pieces at each day’s end · ${esc(span(prof.span.from, prof.span.through))}</span></div>${unseenLine(prof)}
+      <details class="panel fold sec" id="stock-sec" data-sec="${secKey('Stock level')}"${secOpen('Stock level') ? ' open' : ''}><summary><b>Stock level</b></summary><div class="panel-head"><h2>Stock level</h2><span class="muted small">pieces at each day’s end · ${esc(span(prof.span.from, prof.span.through))}</span></div>${unseenLine(prof)}
         <div class="chartbox"><div class="lazy-chart" data-chart="stock" style="height:160px"></div></div>
         <p class="muted small">Shaded = out of stock. ▼ = restocked (+pieces).</p></details>
       ${fold(seasonBlock(prof))}${fold(monthList(prof))}${fold(periodsBlock(prof))}${fold(details(prof))}`;

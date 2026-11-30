@@ -93,7 +93,8 @@ for (const s of ['all', 'rough', 'none']) for (const sc of ['best', 'all']) for 
       assert.ok(m.hvUnits.length <= 1, `${tag} A6 one unit down the 12-month Missed column: ${m.hvUnits}`); assert.deepEqual(m.zeroRange, [], `${tag} A6 no range starting at ₹0`);
       if (sc === 'best') assert.equal(m.otherInBest, 0, `${tag} A10 "Other products" on Best sellers`);
       assert.equal(m.links, 0, `${tag} A8 links inside list rows`);
-      assert.equal(m.sideways, 0, `${tag} A9 sideways`); assert.deepEqual(errors, [], `${tag} A9 errors`);
+      assert.equal(m.sideways, 0, `${tag} A9 sideways`);
+      await pg.evaluate(() => document.querySelectorAll('#how-sure, #fixes').forEach((d) => { d.open = true; })); assert.equal(await pg.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, `${tag} A9 sideways with the closed sections open`); assert.deepEqual(errors, [], `${tag} A9 errors`);
       await ctx.close();
     }
   });
@@ -149,9 +150,9 @@ test('UI budget: product panel', opts, async () => {
     await pg.goto(`${base}/?store=sammsara-demo`); await pg.waitForSelector('#olist .orow'); await pg.click('#olist .orow'); await pg.waitForSelector('#drawer .pstory');
     const m = await pg.evaluate(() => { const vis = (e) => { const d = e.closest('details:not([open])'); if (d && !e.closest('summary')) return false; const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
       const card = document.querySelector('#drawer .drawer-card') || document.querySelector('#drawer');
-      return { tiles: [...card.querySelectorAll('.kgrid .kv')].filter(vis).length, half: /\d\.5 days?/.test(card.innerText), open: [...card.querySelectorAll('details.sec[open], details.more-nums[open]')].length, cal: !!card.querySelector('.ycal') || true }; });
+      return { tiles: [...((card.querySelector('.kgrid') || {}).children || [])].filter((e) => e.classList.contains('kv') && vis(e)).length,   /* the main numbers only (price and More numbers are their own sections) */ half: /\d\.5 days?/.test(card.innerText), open: [...card.querySelectorAll('details.sec[open], details.more-nums[open]')].length }; });
     const tag = `panel/${w}`;
-    assert.ok(m.tiles <= 4, `${tag} ${m.tiles} tiles up front`); assert.equal(m.half, false, `${tag} "x.5 days" (use ½)`); assert.equal(m.open, 0, `${tag} folded sections start closed`);
+    assert.ok(m.tiles <= 4, `${tag} ${m.tiles} tiles up front`); assert.equal(m.half, false, `${tag} "x.5 days" (use ½)`); if (w < 760) assert.equal(m.open, 0, `${tag} phone: folded sections start closed`); else assert.ok(m.open >= 3, `${tag} computer: the panel's sections start open (${m.open})`);
     assert.deepEqual(errors, [], `${tag} errors`); await ctx.close();
   }
 });
