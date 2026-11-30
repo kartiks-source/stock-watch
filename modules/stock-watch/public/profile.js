@@ -25,7 +25,7 @@
   const span = (a, b) => (a && b ? (a === b ? dayY(a) : a.slice(0, 7) === b.slice(0, 7) ? `${+a.slice(8, 10)}–${dayY(b)}` : a.slice(0, 4) === b.slice(0, 4) ? `${day(a)} – ${dayY(b)}` : `${dayY(a)} – ${dayY(b)}`) : '');
   const mShort = (m) => MON[+m.slice(5, 7) - 1];
   const mName = (m) => `${MONTH[+m.slice(5, 7) - 1]} ${m.slice(0, 4)}`;
-  const nDays = (x) => { const v = Math.round((+x || 0) * 2) / 2; return `${v.toLocaleString('en-IN')} day${v === 1 ? '' : 's'}`; };
+  const nDays = (x) => { const v = Math.round((+x || 0) * 2) / 2, w = Math.floor(v); return `${v - w ? `${w || ''}½` : w.toLocaleString('en-IN')} day${v > 1 ? 's' : ''}`; };   // 4.13.0: 27½ days, ½ day
   const n1 = (x) => (Math.round((+x || 0) * 10) / 10).toLocaleString('en-IN');
   const units = (x) => { const v = +x || 0; return v >= 10 ? inr.format(Math.round(v)) : v >= 1 ? String(Math.round(v)) : v > 0 ? 'less than 1' : '0'; };
   const about = (x) => ((+x || 0) >= 1 ? `about ${units(x)}` : units(x));   // never "about less than 1"
@@ -55,7 +55,7 @@
   const blind = (prof) => prof && (prof.stockSeen === 'unseen' || prof.stockSeen === 'always');
   const CANT = 'can’t be seen in Shopify';
   /* 4.9.0 (§36): from our own pulls, stop-at-0 products only */
-  const pageLine = (prof) => { const z = prof.pageClosed; return z && !(prof.details && prof.details.oversell) ? `<p class="small" id="page-closed">Page showed sold out on ${inr.format(z.days)} of ${inr.format(z.of)} day${z.of === 1 ? '' : 's'} recorded (since ${esc(dayY(z.since))}).</p>` : ''; };
+  const pageLine = (prof) => { const z = prof.pageClosed; return z && !(prof.details && prof.details.oversell) ? `<p class="small" id="page-closed">Page showed sold out on ${inr.format(z.days)} of ${inr.format(z.of)} day${z.of === 1 ? '' : 's'} recorded (our record starts ${esc(dayY(z.since))}).</p>` : ''; };
   const unseenLine = (prof) => (prof && prof.stockSeen === 'unseen' && prof.seen ? `<p class="note small" id="unseen">Shopify’s stock count didn’t change on most days this sold (${inr.format(Math.max(0, prof.sold.units - (prof.seen.netSeen ?? prof.seen.seen)))} of ${inr.format(prof.sold.units)} pieces), so its stock line and days out may be wrong.</p>` : '');   // net pieces, as the Net sales tile
   /* blind: days in stock can't be told, so the pace is the plain average over the 12 months (a keep-selling best seller has no "days in stock" pace) */
   const noPace = (prof) => blind(prof);
@@ -84,16 +84,18 @@
     const stockNow = p && p.stock != null ? (p.stock <= 0 ? kv('Stock now', '0', prof.waiting > 0 ? `out of stock · ${prof.waitingMore ? 'at least ' : ''}${inr.format(prof.waiting)} piece${prof.waiting === 1 ? '' : 's'} ordered, waiting for stock` : 'out of stock', 'bad', 'stock-tile') : kv('Stock now', inr.format(p.stock), p.daysLeft != null ? `about ${inr.format(Math.round(p.daysLeft))} days left at the recent pace` : '')) : '';
     const rr = prof.lastRestock;
     return `<div class="kgrid" title="${esc(sp)}">
-      ${kv('Net sales, 12 months', `${inr.format(prof.sold.units)} · ${money(prof.sold.value)}`, `${n1(prof.share)}% of the store’s sales`)}
-      ${noPace(prof) ? kv('Sells', esc(pace(avgPace(prof))), `${inr.format(prof.sold.units)} sold in the 12 months`, '', 'sells-tile') : kv('Sells, on days in stock', esc(pace(speed(prof))), `${prof.pace.speed ? `${inr.format(prof.pace.speed.units)} in ${prof.pace.speed.days} full-shelf days; lately ${(Math.round(prof.pace.speed.now * 100) / 100).toLocaleString('en-IN')} a day` : `last ${prof.pace.sixMonths != null ? '6' : '12'} months`}: ${(Math.round(speed(prof) * 100) / 100).toLocaleString('en-IN')} a day · ${n1(speed(prof) * 7)} a week · ${inr.format(Math.round(speed(prof) * 30.4))} a month`, '', 'sells-tile')}
-      ${blind(prof) ? kv('On the shelf', 'not known', '', '', 'shelf-tile') : kv('On the shelf', `${prof.inStock.pct ?? '–'}% of ${prof.inStock.of >= 330 ? 'the year' : 'the days'}`, `${inr.format(Math.round(prof.inStock.days))} of ${inr.format(prof.inStock.of)} days in stock`, '', 'shelf-tile')}
-      ${prof.stockSeen === 'always' || (blind(prof) && !o.times) ? kv('Ran out', CANT, '', '', 'out-tile') : kv('Ran out', (o.closures ?? o.times) ? `${o.closures ?? o.times}× · ${esc(nDays(o.days))}` : 'never', [o.merged > 0 ? 'merged where the page never reopened' : prof.stockSeen === 'unseen' ? 'may be wrong' : '', o.longest ? `longest ${esc(nDays(o.longest.days))}: ${esc(span(o.longest.from, o.longest.to))}${o.open && o.longest.to === prof.span.through ? ' (still out)' : ''}` : ''].filter(Boolean).join(' · '), o.times ? 'bad' : '', 'out-tile')}
       ${prof.rough ? kv('Missed sales', prof.rough.lost != null ? `rough ${money(prof.rough.lost)}` : 'no estimate', prof.rough.lost != null ? `${prof.rough.low != null ? `${rs(prof.rough.low)}–${rs(prof.rough.high)} · ` : ''}only days the page was closed` : 'closed 30+ days', '', 'missed-tile') : blind(prof) ? kv('Missed sales', 'not known', STOCKOUTS, '', 'missed-tile') : kv('Missed sales', prof.missed.value === null ? 'can’t measure yet' : prof.missed.value ? money(prof.missed.value) : prof.work && prof.work.rule ? (o.times ? 'not shown' : '₹0') : '₹0', [prof.missed.units ? `${about(prof.missed.units)} it would have sold` : '', prof.missed.apart > 0 ? `+${rs(prof.missed.apart)} not counted` : ''].filter(Boolean).join(' · '), prof.missed.value ? 'bad' : '', 'missed-tile')}
-      ${prof.could != null ? (blind(prof) ? kv('Net sales if in stock', 'not known', STOCKOUTS, '', 'could-tile') : kv('Net sales if in stock', money(prof.could), `net sales ${rs(prof.sold.value)} + missed ${rs(prof.missed.value)}`, '', 'could-tile')) : ''}
+      ${prof.stockSeen === 'always' || (blind(prof) && !o.times) ? kv('Ran out', CANT, '', '', 'out-tile') : kv('Ran out', (o.closures ?? o.times) ? `${o.closures ?? o.times}× · ${esc(nDays(o.days))}` : 'never', [o.merged > 0 ? 'merged where the page never reopened' : prof.stockSeen === 'unseen' ? 'may be wrong' : '', o.longest ? `longest ${esc(nDays(o.longest.days))}: ${esc(span(o.longest.from, o.longest.to))}${o.open && o.longest.to === prof.span.through ? ' (still out)' : ''}` : ''].filter(Boolean).join(' · '), o.times ? 'bad' : '', 'out-tile')}
+      ${noPace(prof) ? kv('Sells', esc(pace(avgPace(prof))), `${inr.format(prof.sold.units)} sold in the 12 months`, '', 'sells-tile') : kv('Sells, on days in stock', esc(pace(speed(prof))), `${(Math.round(speed(prof) * 100) / 100).toLocaleString('en-IN')} a day · ${inr.format(Math.round(speed(prof) * 30.4))} a month`, '', 'sells-tile')}
       ${stockNow}
+    </div>
+    <details class="fold more-nums" id="more-nums"><summary><b>More numbers</b></summary><div class="kgrid">
+      ${kv('Net sales, 12 months', `${inr.format(prof.sold.units)} · ${money(prof.sold.value)}`, `${n1(prof.share)}% of the store’s sales`)}
+      ${blind(prof) ? kv('On the shelf', 'not known', '', '', 'shelf-tile') : kv('On the shelf', `${prof.inStock.pct ?? '–'}% of ${prof.inStock.of >= 330 ? 'the year' : 'the days'}`, `${inr.format(Math.round(prof.inStock.days))} of ${inr.format(prof.inStock.of)} days in stock`, '', 'shelf-tile')}
+      ${prof.could != null ? (blind(prof) ? kv('Net sales if in stock', 'not known', STOCKOUTS, '', 'could-tile') : kv('Net sales if in stock', money(prof.could), `net sales ${rs(prof.sold.value)} + missed ${rs(prof.missed.value)}`, '', 'could-tile')) : ''}
       ${kv('Last restock', rr ? `+${inr.format(rr.qty)}` : '–', rr ? `on ${esc(dayY(rr.day))}` : 'none in 12 months')}
       ${p && p.returnPct != null ? kv('Cancelled or refunded', `${n1(p.returnPct)}%`, `last 30 days: ${inr.format(p.unitsReturned)} of ${inr.format(p.unitsOrdered)} ordered${p.unitsCancelled ? `, ${inr.format(p.unitsCancelled)} cancelled` : ''} · ${rs(p.refundValue)} back`, '', 'returns-tile') : ''}
-    </div>`;
+    </div></details>`;
   }
   function priceBlock(prof) {
     const pr = prof.price;
@@ -115,7 +117,7 @@
     const cells = [...Array(dow).fill('<i class="cd e"></i>'), ...cal.map(([k, f], i) => { const u = prof.stock && prof.stock[i] ? prof.stock[i][2] : null; const tip = [dayY(k), f >= 1 ? 'In stock all day' : f > 0 ? 'Ran out or came back that day (about half the day out)' : 'Out of stock all day', u != null ? `${inr.format(u)} sold` : ''].filter(Boolean).join('\n'); return `<i class="cd ${f >= 1 ? 'in' : f > 0 ? 'half' : 'out'}" data-tip="${esc(tip)}"></i>`; })].join('');
     return `<section class="panel ycal"><div class="panel-head"><h2>Every day on the shelf</h2><span class="muted small">${esc(span(prof.span.from, prof.span.through))}</span></div>
       <div class="calwrap"><div class="cal" aria-label="One square per day, Monday at the top">${cells}</div></div>
-      ${pageLine(prof)}<p class="muted small"><i class="sw in"></i> could be bought all day <i class="sw half"></i> ran out or came back that day <i class="sw out"></i> nobody could buy it. One square per day, a column per week.</p></section>`;
+      ${pageLine(prof)}<p class="muted small"><i class="sw in"></i> in stock <i class="sw half"></i> half day <i class="sw out"></i> empty · one square a day</p></section>`;
   }
   function seasonBlock(prof) {
     const s = prof.season; if (!s) return '';
@@ -212,18 +214,20 @@
       <details class="fold"><summary><b>The shelf days behind the speed</b></summary><div class="why-tbl"><table class="mtable"><thead><tr><th>Month</th><th class="r">Sold</th><th class="r">Days on the shelf</th><th class="r">A day</th></tr></thead><tbody>${days}</tbody></table></div></details>
       <details class="fold"><summary><b>Check it yourself in Shopify</b></summary><ul class="why-check"><li><b>Empty days:</b> the product → Inventory → Adjustment history. Look at “Available”, not “On hand”.${adm}</li><li><b>Pieces and price:</b> Analytics → Reports → Sales by product variant, same dates. Net sales ÷ net items sold.</li><li><b>Money missed:</b> Shopify has no such number. It is steps 1 to 3 multiplied.</li></ul></details></details>`;
   }
+  /** 4.13.0 (docs/UI-CHECK.md): a section closed by default — its h2 becomes the tap line */
+  const fold = (html) => { if (!html || !/^\s*<section class="panel/.test(html)) return html || ''; const m = html.match(/<h2>(.*?)<\/h2>/); return html.replace(/^\s*<section class="panel([^"]*)"([^>]*)>/, `<details class="panel fold sec$1"$2><summary><b>${m ? m[1] : 'More'}</b></summary>`).replace(/<\/section>\s*$/, '</details>'); };
   function body(prof, p, order = '') {
     if (!prof || !prof.ok) return order + (prof && prof.reason === 'unsure' ? '<p class="note">Shopify’s stock log doesn’t add up for this product, so its 12 months aren’t shown.</p>' : '<p class="muted small">The 12-month profile appears once Shopify’s reports are read (after the next pull).</p>');
     return `${story(prof)}${grid(prof, p)}${order}
       <section class="panel"><div class="panel-head"><h2>12 months: sold and missed</h2><span class="muted small">${esc(span(prof.span.from, prof.span.through))}</span></div>
         <div class="chartbox"><div class="lazy-chart" data-chart="months" style="height:210px"></div></div>
-        <p class="muted small"><i class="sw sold"></i> sold <i class="sw ghost"></i> would have sold while out <i class="sw out"></i> empty days (under the month)${prof.season ? ' <i class="sw line"></i> busy-month line (×1 = normal)' : ''}</p></section>
-      ${priceBlock(prof)}
+        <p class="muted small"><i class="sw sold"></i> sold <i class="sw ghost"></i> would have sold while out <i class="sw out"></i> empty days${prof.season ? ' <i class="sw line"></i> busy-month line (×1 = normal)' : ''}</p></section>
       ${calendar(prof)}
-      <section class="panel"><div class="panel-head"><h2>Stock level</h2><span class="muted small">pieces at each day’s end · ${esc(span(prof.span.from, prof.span.through))}</span></div>${unseenLine(prof)}
+      ${fold(priceBlock(prof))}
+      <details class="panel fold sec" id="stock-sec"><summary><b>Stock level</b></summary><div class="panel-head"><h2>Stock level</h2><span class="muted small">pieces at each day’s end · ${esc(span(prof.span.from, prof.span.through))}</span></div>${unseenLine(prof)}
         <div class="chartbox"><div class="lazy-chart" data-chart="stock" style="height:160px"></div></div>
-        <p class="muted small">Shaded = out of stock. ▼ = restocked (+pieces).</p></section>
-      ${seasonBlock(prof)}${monthList(prof)}${periodsBlock(prof)}${details(prof)}`;
+        <p class="muted small">Shaded = out of stock. ▼ = restocked (+pieces).</p></details>
+      ${fold(seasonBlock(prof))}${fold(monthList(prof))}${fold(periodsBlock(prof))}${fold(details(prof))}`;
   }
 
   const priceOf = (prof, key) => (prof.price && prof.price.byMonth ? prof.price.byMonth.find((m) => m.key === key) : null);
@@ -273,7 +277,7 @@
     }).join('');
     const pts = ms.map((m, i) => `${L + i * bw + bw / 2},${sy(m.season)}`).join(' ');
     const line = !prof.season ? '' : `<polyline class="sline" points="${pts}"/>${ms.map((m, i) => `<circle class="sdot" cx="${L + i * bw + bw / 2}" cy="${sy(m.season)}" r="2.5"><title>${esc(`${mName(m.key)}: ×${n1(m.season)} ${m.own ? '(its own sales)' : '(the store’s)'}`)}</title></circle>`).join('')}`;
-    const ax = `<text x="${W - R + 5}" y="${sy(2) + 4}">×2</text><text x="${W - R + 5}" y="${sy(1) + 4}">×1</text><text x="${W - R + 5}" y="${sy(0.5) + 4}">×½</text>`;
+    const ax = '';   // 4.13.0: no ×2/×1/×½ axis (the busy months are in their own section)
     return `<svg class="pchart" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Units sold and missed each month">${grid.join('')}${bars}${line}${ax}</svg>`;
   }
   function priceChart(prof, W) {

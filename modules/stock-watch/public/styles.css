@@ -1366,3 +1366,23 @@ span.linkbtn.nm { display: inline; }   /* the name and its punctuation are one i
 @media (max-width: 759.98px) { .tiles3.tn3 > .tile3:last-child { grid-column: 1 / -1; flex-direction: row; justify-content: space-between; align-items: baseline; } .tiles3.tn1 > .tile3 { flex-direction: row; justify-content: space-between; align-items: baseline; } }
 .tile3.na .tv { font-size: 15px; color: var(--soft); font-weight: 600; }
 @media (min-width: 1100px) { .tiles3.tn2 { grid-template-columns: repeat(2, minmax(0, 320px)); } .tiles3.tn1 { grid-template-columns: minmax(0, 320px); } }
+/* 4.13.0 (strict UI check): Out now and the rest */
+details.alerts { display: block; padding: 2px 12px; margin-bottom: 8px; } details.alerts > summary { display: flex; align-items: center; gap: 8px; min-height: 40px; cursor: pointer; } details.alerts[open] { padding-bottom: 10px; }
+.st.ok, .st.g-ok { background: #EEF1F5; color: var(--ink-2); }
+.mcard { border-left-color: transparent !important; }
+#view .life.on, #view .plinks { display: none; }   /* lists: "Active" and the shop links live in the product panel; only Draft / Archived show */
+@media (max-width: 759.98px) { #view .psku { display: none; } }
+/* 4.13.0: the product panel — 4 numbers up front, the rest one tap away */
+details.sec > summary { cursor: pointer; min-height: 40px; display: flex; align-items: center; } details.sec .panel-head h2, details.sec > h2 { display: none; }
+.more-nums > summary { cursor: pointer; min-height: 40px; display: flex; align-items: center; color: var(--brand); }
+@media (max-width: 759.98px) { .arow .pl1 { min-width: 0; display: block; } .arow .pname { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } }
+@media (max-width: 759.98px) { .arow { flex-wrap: nowrap; } .arow .prod { flex: 1 1 auto; min-width: 0; } }
+@media (max-width: 759.98px) { #f-more { max-width: 96px; } }
+details.alerts:not([open]) > :not(summary) { display: none; }   /* a closed line takes one line (Chrome still lays out a closed section's content) */
+@media (max-width: 759.98px) { #view .mcard .pl1 { min-width: 0; display: block; } #view .mcard .pname { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } }
+.phs { display: none; } @media (max-width: 759.98px) { .phs { display: block; } }
+.st.g-week { background: #EEF1F5; color: var(--ink); } .arow .psku, #view .tbl .psku { display: none; }
+.cd { background: #E3E7ED; }   /* 4.13.0: in-stock days grey, like the brand page */
+.st.g-today { background: #EEF1F5; color: var(--ink); }   /* "Out" / "Out since …" in ink: red is for money */
+.mfacts .st.g-week { background: #EEF1F5; color: var(--ink); }
+.sw.in { background: #E3E7ED; }   /* the legend matches the grey in-stock cells */

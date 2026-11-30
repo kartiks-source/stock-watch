@@ -38,27 +38,29 @@ const ALERTS = { ready: true, webhook: false, note: 'Sold-out pages: ads pointin
   { type: 'sold_out', product: 'Canvas Bag Five', productId: 'P6', text: 'Canvas Bag Five: page shows sold out since 21 Nov.', at: 1, time: '08:05', open: true },
 ] };
 
-test('Out now: the Alerts list is one compact block at the top, 5 lines (3 on phones) and a tappable "N more", the ads line once, agency words, no sideways scroll', opts, async () => {
+test('Out now: the Alerts are one closed line at the top ("N alerts"); opened: every alert, the ads line once, agency words, no dates that clash with the rows, no sideways scroll', opts, async () => {
   for (const [w, h] of SIZES) {
     const pg = await page(w, h, '/?store=sammsara-demo#best', '#view .headline h1', { match: /\/api\/brand/, edit: (j) => { j.alerts = ALERTS; j.health = { keep: 0.7 }; } });
-    assert.equal(await pg.$$eval('#view section.alerts', (e) => e.length), 1, 'one block');
+    assert.equal(await pg.$$eval('#view .alerts', (e) => e.length), 1, 'one block');
+    const closed = await pg.$eval('#alerts', (e) => e.getBoundingClientRect().height); assert.ok(closed <= 46, `one closed line: ${closed}px`);
+    assert.match((await pg.textContent('#alerts > summary')).replace(/\s+/g, ' ').trim(), /^6 alerts today and still open$/);
+    await pg.click('#alerts > summary');
     assert.ok(await pg.$eval('#alerts', (e) => e === document.querySelector('#view').firstElementChild), 'at the top of Out now');
     const lines = await pg.$$eval('#alerts .alist li', (e) => e.map((x) => x.textContent.trim()));
-    const cap = w < 760 ? 3 : 5; assert.equal(lines.length, cap); assert.match(lines[0], /^Sold out Canvas Bag One: page shows sold out since 20 Nov/);
+    assert.equal(lines.length, 6, 'opened: every alert'); assert.match(lines[0], /^Sold out Canvas Bag One: page shows sold out\b/); assert.ok(!/ since \d+ \w{3}/.test(lines[0]), 'no date: the alert log starts later than many stock-outs');
     assert.equal((( await pg.innerText('#alerts')).match(/can’t be bought/g) || []).length, 1, 'the ads line once');
-    assert.equal(await pg.innerText('#alerts-more'), `${6 - cap} more`);
-    await pg.click('#alerts-more'); assert.equal(await pg.$$eval('#alerts .alist li', (e) => e.length), 6, '"N more" opens the rest'); await pg.click('#alerts-more');
+    assert.equal(await pg.$('#alerts-more'), null, 'no second fold');
     assert.match(await pg.innerText('#alerts'), /Products set to keep selling at 0 never show as sold out\./);
     for (const l of lines) assert.ok(!BRAND_WORDS.test(l), l);
-    const hh = await pg.$eval('#alerts', (e) => e.getBoundingClientRect().height); assert.ok(hh < (w < 760 ? 260 : 300), `compact: ${hh}`);
+    const hh = await pg.$eval('#alerts', (e) => e.getBoundingClientRect().height); assert.ok(hh < (w < 760 ? 280 : 300), `compact when open: ${hh}`);
     assert.equal(await sideways(pg), 0, `${w}`); assert.deepEqual(pg.errors, []);
     await pg.context().close();
   }
 });
 
-test('Out now with no alerts: one muted line; nothing when alerts aren\'t ready (rows held, demo)', opts, async () => {
+test('Out now with no alerts: no block at all (4.13.0: nothing to say, nothing shown); nothing when alerts aren\'t ready (rows held, demo)', opts, async () => {
   const pg = await page(1440, 900, '/?store=sammsara-demo#best', '#view .headline h1', { match: /\/api\/brand/, edit: (j) => { j.alerts = { ready: true, items: [] }; } });
-  assert.equal(await pg.innerText('#alerts p'), 'No alerts today.'); await pg.context().close();
+  assert.equal(await pg.$('#alerts'), null); await pg.context().close();
   const p2 = await page(1440, 900, '/?store=sammsara-demo#best', '#view .headline h1'); assert.equal(await p2.$('#alerts'), null); await p2.context().close();
 });
 
@@ -76,7 +78,7 @@ test('drawer: the rough ₹ line (only days the page was closed), a 30+ day clos
     const story = await pg.innerText('#drawer .pstory');
     assert.match(story, /Ran out 4 times/, 'closures, one count'); assert.match(story, /Rough estimate ₹1\.1 lakh \(₹31k–₹2\.3 lakh\) · only days the page was closed\. A 106-day closure from 13 Aug \(still closed\) has no estimate\./);
     assert.match(await pg.innerText('#out-tile small'), /merged where the page never reopened/);
-    const dt = await pg.innerText('#drawer');
+    const dt = await pg.$eval('#drawer', (e) => e.textContent.replace(/\s+/g, ' '));   // 4.13.0: month by month is folded, one tap away
     assert.match(dt, /rough ₹9k on the days its page was closed/, 'the months show it');
     assert.match(dt, /left out: sales record incomplete that month \(11% of sales missing product detail\)/); assert.match(dt, /closure over 30 days, no estimate/);
     assert.ok(!/The sum is under Why this number/.test(await pg.innerText('#drawer')), 'no pointer to a sum that isn\'t there');

@@ -44,7 +44,7 @@ test('1440: Returns % column (amber at 15%+), High returns chip, drawer line', o
   const cells = await pg.$$eval('#view table tbody tr', (rows) => rows.map((r) => r.cells[[...r.closest('table').tHead.rows[0].cells].findIndex((c) => c.dataset.k === 'returnPct')]?.textContent));
   assert.ok(cells.length > 0 && cells.every((c) => parseFloat(c) >= 15), `every row 15%+: ${cells.join(' ')}`);
   await pg.click('#view table tbody tr');
-  await pg.waitForSelector('#returns-tile');
+  await pg.waitForSelector('#more-nums'); await pg.click('#more-nums > summary'); await pg.waitForSelector('#returns-tile');   // 4.13.0: under More numbers
   assert.match(await pg.textContent('#returns-tile'), /^Cancelled or refunded[\d.]+%last 30 days: [\d,]+ of [\d,]+ ordered(, [\d,]+ cancelled)? · ₹.+ back$/);   // 1.4.1: a key number in the profile
   assert.equal(await sideways(pg), 0);
   assert.deepEqual(pg.errors, []);
@@ -69,9 +69,8 @@ test('1440: period dates next to the buttons; Data shows the Shopify net sales c
 });
 
 test('390: chip there, high-return cards say so, no sideways scroll', opts, async () => {
-  const pg = await open(390, 844, '/?store=sammsara-demo#products', '[data-filter-products="returns"]');
-  await pg.click('[data-filter-products="returns"]');
-  await pg.waitForSelector('[data-filter-products="returns"].on');
+  const pg = await open(390, 844, '/?store=sammsara-demo#products', '#f-more');
+  if (await pg.isVisible('[data-filter-products="returns"]')) { await pg.click('[data-filter-products="returns"]'); await pg.waitForSelector('[data-filter-products="returns"].on'); } else { await pg.selectOption('#f-more', 'returns'); await pg.waitForSelector('#f-more.on'); }   // 4.13.0: phones keep 2 chips
   assert.match(await pg.textContent('.mcard .mfacts'), /% cancelled\/refunded/);
   assert.equal(await sideways(pg), 0);
   assert.deepEqual(pg.errors, []);

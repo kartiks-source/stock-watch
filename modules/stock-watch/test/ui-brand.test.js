@@ -105,18 +105,18 @@ test('1440: the Brand report is home, month first: bar, headline, three tiles, t
 test('1440: Best sellers now, Ads push / pause, drawer with 12 months on the shelf', opts, async () => {
   const pg = await open(1440, 900, '/?store=sammsara-demo#best', '#view table[data-table="best"] tbody tr');
   assert.match(await pg.textContent('#view .headline h1'), /^(\d+ of \d+ (products|best sellers) are out right now\.|All \d+ (products|best sellers) are in stock\.)$/);   // 4.2.0: Best sellers by default
-  assert.match(await pg.textContent('#view .headline p'), /This month so far \(\d+ \w{3} – \d+ \w{3} \d{4}\)|Nothing missed this month so far/);
+  assert.match(await pg.textContent('#view .headline'), /Each more day costs about ₹|Missed sales can’t be measured yet|are in stock\./);   // 4.13.0: one line, what each more day costs
   const first = await pg.textContent('#view table[data-table="best"] tbody tr td:nth-child(2)');
   assert.match(first, /^(Out( since \d+ \w{3})?|In stock · [\d,]+)/);
   await pg.click('#view table[data-table="best"] tbody tr');
   await pg.waitForSelector('#drawer .phero');
   await pg.waitForSelector('#drawer .ycal .cal .cd');
-  assert.match(await pg.textContent('#drawer .kgrid'), /Sells, on days in stock.+ a day · [\d,.]+ a week · [\d,]+ a month/);   // 1.4.1: the pace sits in the key numbers
+  assert.match(await pg.textContent('#drawer .kgrid'), /Sells, on days in stock.+ a day · [\d,]+ a month/);   // 4.13.0: the tile says a week; the line adds a day and a month
   await pg.keyboard.press('Escape');
   await pg.goto(base + '/?store=sammsara-demo#ads'); await pg.waitForSelector('.ads2 .arow');
-  assert.match(await pg.textContent('#view .headline h1'), /^Push \d+ in stock\. Pause \d+: \d+ out, \d+ about to run out\.$/);
-  assert.ok((await pg.$$('.ads2 .panel:first-child .arow')).length > 0);
-  assert.match(await pg.textContent('.ads2 .panel:first-child .arow .af small'), /\d+ weeks of stock/);
+  assert.match(await pg.textContent('#view .headline h1'), /^Pause \d+ · Push \d+$/);   // 4.13.0: Pause first (where money is wasted now)
+  assert.ok((await pg.$$('#ads-push .arow')).length > 0); assert.ok(await pg.$eval('.ads2 > .panel:first-child', (e) => e.id === 'ads-pause'), 'Pause first');
+  assert.match(await pg.textContent('#ads-push .arow .af b'), /₹[\d.,]+k? a day/); assert.match(await pg.textContent('#ads-push .arow .af small'), /\d+ weeks of stock/);
   const [dl] = await Promise.all([pg.waitForEvent('download'), pg.click('[data-ads-csv="push"]')]);
   assert.match(fs.readFileSync(await dl.path(), 'utf8'), /"Weeks of stock".*"Shopify admin link","Website link"/);
   assert.equal(await sideways(pg), 0);
@@ -163,7 +163,7 @@ test('390: Brand report, Best sellers now and Ads usable on a phone, no sideways
     await pg.goto(`${base}/?store=sammsara-demo#${hash}`); await pg.waitForSelector(sel);
     assert.equal(await sideways(pg), 0, hash);
   }
-  const size = await pg.evaluate(() => { const box = document.createElement('div'); box.innerHTML = SW_PROD.cell({ name: 'x', adminUrl: 'https://admin.shopify.com/store/s/products/1' }); document.querySelector('#view').append(box); const r = box.querySelector('a.plink').getBoundingClientRect(); box.remove(); return [r.width, r.height]; });
+  const size = await pg.evaluate(() => { const box = document.createElement('div'); box.innerHTML = SW_PROD.cell({ name: 'x', adminUrl: 'https://admin.shopify.com/store/s/products/1' }); document.body.append(box);   /* 4.13.0: lists hide the shop links; the cell's own links keep 44 px */ const r = box.querySelector('a.plink').getBoundingClientRect(); box.remove(); return [r.width, r.height]; });
   assert.deepEqual(size, [44, 44]);
   assert.deepEqual(pg.errors, []);
 });
@@ -182,8 +182,10 @@ for (const [w, h] of [[1440, 900], [390, 844]]) {
     assert.ok(!heads.includes('Trend'), 'no 30-day Trend card');
     for (const hd of ['12 months: sold and missed', 'Price and discount', 'Every day on the shelf', 'Stock level', 'Busy and quiet months', 'Details']) assert.ok(heads.includes(hd), `${hd} in ${heads}`);
     assert.equal(await pg.$$eval('#drawer .lazy-chart.drawn', (e) => e.length) < 3, true, 'charts wait until they scroll into view');
+    await pg.evaluate(() => document.querySelectorAll('#drawer details.sec').forEach((d) => { d.open = true; }));   // 4.13.0: price and stock level are folded; open them as a person would
     await pg.evaluate(async () => { const c = document.querySelector('.drawer-card'); for (let y = 0; y < c.scrollHeight; y += 300) { c.scrollTop = y; await new Promise((r) => setTimeout(r, 50)); } });
-    await pg.waitForFunction(() => document.querySelectorAll('#drawer .lazy-chart.drawn svg').length === 3);
+    await pg.evaluate(() => document.querySelectorAll('#drawer details.sec').forEach((d) => { d.open = true; }));
+  await pg.waitForFunction(() => document.querySelectorAll('#drawer .lazy-chart.drawn svg').length === 3);
     assert.ok(await pg.$('#drawer .pchart .ghost, #drawer .pchart .sold'), 'month bars');
     assert.ok(await pg.$('#drawer .pchart .stl'), 'stock line');
     assert.equal(await sideways(pg), 0, 'no sideways page scroll');
@@ -200,11 +202,13 @@ test('1440 + 390: drawer opens at once, fold open by default and remembered, det
     await pg.click(w < 760 ? '#view .mcard' : '#view table[data-table="best"] tbody tr');
     await pg.waitForSelector('#drawer .phero', { timeout: 300 });   // the header is there before the profile arrives
     await pg.waitForSelector('#drawer .pstory');
-    assert.equal(await pg.$eval('#hour-fold', (d) => d.open), true, 'open by default');
+    assert.equal(await pg.$eval('#hour-fold', (d) => d.open), false, '4.13.0: closed by default');
     await pg.click('#hour-fold summary');
-    await pg.waitForFunction(() => localStorage.getItem('sw-hourfold') === 'closed');   // the toggle event comes a moment after the click
+    await pg.waitForFunction(() => localStorage.getItem('sw-hourfold') === 'open');   // opening it is remembered   // the toggle event comes a moment after the click
+    await pg.evaluate(() => document.querySelectorAll('#drawer details.sec').forEach((d) => { d.open = true; }));   // 4.13.0: price and stock level are folded; open them as a person would
     await pg.evaluate(async () => { const c = document.querySelector('.drawer-card'); for (let y = 0; y < c.scrollHeight; y += 300) { c.scrollTop = y; await new Promise((r) => setTimeout(r, 40)); } c.scrollTop = 0; });
-    await pg.waitForFunction(() => document.querySelectorAll('#drawer .lazy-chart.drawn svg').length === 3);
+    await pg.evaluate(() => document.querySelectorAll('#drawer details.sec').forEach((d) => { d.open = true; }));
+  await pg.waitForFunction(() => document.querySelectorAll('#drawer .lazy-chart.drawn svg').length === 3);
     /* 12-month chart: hover (mouse) or tap (phone) a month */
     const g = await pg.$('#drawer svg[aria-label="Units sold and missed each month"] g.tipg:last-of-type');
     await g.scrollIntoViewIfNeeded();
@@ -214,6 +218,7 @@ test('1440 + 390: drawer opens at once, fold open by default and remembered, det
     const inside = await pg.evaluate(() => { const t = document.getElementById('ptip').getBoundingClientRect(), c = document.querySelector('.drawer-card').getBoundingClientRect(); return t.left >= c.left - 1 && t.right <= c.right + 1; });
     assert.ok(inside, 'the box stays inside the drawer');
     /* keyboard focus on a price month, and a calendar day / stock day */
+    await pg.$eval('#drawer [data-chart="price"]', (e) => e.scrollIntoView()); await pg.waitForSelector('#drawer svg[aria-label="Price paid each month"] g.tipg');   // 4.13.0: the price section is folded; drawn once open and in view
     await pg.focus('#drawer svg[aria-label="Price paid each month"] g.tipg');
     await pg.waitForFunction(() => /Paid ₹[\d,]+ (on average )?with GST|No sales/.test(document.getElementById('ptip').textContent) && !/Busy-month index/.test(document.getElementById('ptip').textContent), null, { timeout: 5000 }).catch(() => {});   // the box fills a frame after focus (was flaky); never read the month box left from the step before
     { const t = await pg.textContent('#ptip'); assert.ok(/Paid ₹[\d,]+ (on average )?with GST|No sales/.test(t) && /sold/i.test(t) && !/Busy-month index/.test(t), `the price box: ${t}`); }
@@ -226,7 +231,7 @@ test('1440 + 390: drawer opens at once, fold open by default and remembered, det
     /* reopen: the fold stays closed on this browser */
     await pg.click(w < 760 ? '#view .mcard' : '#view table[data-table="best"] tbody tr');
     await pg.waitForSelector('#hour-fold');
-    assert.equal(await pg.$eval('#hour-fold', (d) => d.open), false, 'closing it is remembered');
+    assert.equal(await pg.$eval('#hour-fold', (d) => d.open), true, 'opening it is remembered');
     assert.equal(await sideways(pg), 0);
     assert.deepEqual(pg.errors, []);
     await pg.context().close();
@@ -252,13 +257,13 @@ test('1440: the switch: Best sellers by default, every part follows, remembered;
   assert.equal(await pg.getAttribute('.scope button.on', 'data-scope'), 'all', 'remembered');
   await pg.click('.scope button[data-scope="best"]'); await pg.waitForSelector('.scope button.on[data-scope="best"]');
   /* the pages' line: the same scope, the period's dates */
-  await pg.goto(`${base}/?store=sammsara-demo#products`); await pg.waitForSelector('#scope-line');
+  await pg.goto(`${base}/?store=sammsara-demo#products`); await pg.waitForSelector('#scope-line', { state: 'attached' });   // 4.13.0: computers show one stats line; the scope line is the phones'
   const r = await (await fetch(`${base}/api/report?days=month&store=sammsara-demo`)).json();
   const bestCounted = r.products.reduce((s, p) => s + (p.abc === 'A' ? p.lostCounted || 0 : 0), 0);
   const line = await pg.textContent('#scope-line');
   const rb = await (await fetch(`${base}/api/report?days=month&best=1&store=sammsara-demo`)).json();   // 4.2.0: All products opens on This month
   assert.ok(Math.abs(rb.totals.lost - bestCounted) <= rb.products.length, `best=1 total ${rb.totals.lost} = its rows ${bestCounted}`);
-  assert.ok(line.includes(`${money(rb.totals.lost)} missed · best sellers`), line);
+  { const m = line.replace(/,/g, '').match(/^₹([\d.]+)\s*(lakh|Cr|k)? missed · best sellers/), v = m ? +m[1] * ({ lakh: 1e5, Cr: 1e7, k: 1e3 }[m[2]] || 1) : NaN; assert.ok(Math.abs(v - rb.totals.lost) <= Math.max(rb.totals.lost * 0.006, 600), `${line} vs ${rb.totals.lost}`); }   // 4.13.0: one decimal, like the brand tiles
   assert.match(line, /\d+ \w{3} – \d+ \w{3}$/);
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } }), p2 = await ctx.newPage();
   await p2.goto(`${base}/?store=sammsara-demo&view=all#brand`); await p2.waitForSelector('.brand-h h1');
@@ -341,7 +346,7 @@ test('1440 + 390: no best-seller list yet: all products, a plain note, never "0 
 
 /* 4.2.0: All products opens on This month; This month · Last month · 30 days · 90 days · Custom; Last month = the calendar month before */
 test('1440: All products: This month by default; Last month is the month before as a custom range; the same ₹ as the line', opts, async () => {
-  const pg = await open(1440, 900, '/?store=sammsara-demo#products', '#scope-line');
+  const pg = await open(1440, 900, '/?store=sammsara-demo#products', '#view h1'); await pg.waitForSelector('#scope-line', { state: 'attached' });
   assert.deepEqual(await pg.$$eval('.top .range button', (b) => b.map((x) => x.innerText.trim())), ['This month', 'Last month', '30 days', '90 days', 'Custom']);
   assert.equal(await pg.getAttribute('.top .range button.on', 'data-days'), +new Date(Date.now() + 330 * 6e4).toISOString().slice(8, 10) <= 3 ? 'last' : 'month');
   const day1 = await pg.evaluate(() => SW_TZ.dayKey(Date.now(), SW_TZ.zoneOf({})).slice(0, 7));
@@ -354,7 +359,7 @@ test('1440: All products: This month by default; Last month is the month before 
   const r = await (await fetch(`${base}/api/report?days=${m}-01..${last}&best=1&store=sammsara-demo`)).json();
   assert.equal(r.moneyThrough ?? last, last);
   const rs = (x) => { const v = Math.round(x), a = Math.abs(v); const one = (n) => (n >= 10 ? Math.round(n) : Math.round(n * 10) / 10).toLocaleString('en-IN'); return a >= 1e7 ? `₹${one(a / 1e7)} Cr` : a >= 1e5 ? `₹${one(a / 1e5)} lakh` : a >= 1e3 ? `₹${one(a / 1e3)}k` : `₹${a}`; };
-  assert.ok((await pg.textContent('#scope-line')).includes(`${rs(r.totals.lost)} missed`));
+  { const t = await pg.textContent('#scope-line'), m = t.replace(/,/g, '').match(/₹([\d.]+)\s*(lakh|Cr|k)? missed/), v = m ? +m[1] * ({ lakh: 1e5, Cr: 1e7, k: 1e3 }[m[2]] || 1) : NaN; assert.ok(Math.abs(v - r.totals.lost) <= Math.max(r.totals.lost * 0.006, 600), `${t} vs ${r.totals.lost}`); }   // 4.13.0: one decimal, like the brand tiles
   await pg.click('.top .range button[data-days="90"]'); await pg.waitForSelector('.top .range button.on[data-days="90"]');
   assert.equal(await sideways(pg), 0);
   const ph = await open(390, 844, '/?store=sammsara-demo#products', '#scope-line');
@@ -364,7 +369,7 @@ test('1440: All products: This month by default; Last month is the month before 
 });
 
 test('1440: a failed /api/brand shows an error and Try again on Ads, never "every product is in stock"', opts, async () => {
-  const pg = await open(1440, 900, '/?store=sammsara-demo#products', '#scope-line');
+  const pg = await open(1440, 900, '/?store=sammsara-demo#products', '#view h1'); await pg.waitForSelector('#scope-line', { state: 'attached' });
   await pg.route('**/api/brand*', (x) => x.fulfill({ status: 500, contentType: 'application/json', body: '{"ok":false,"error":"boom"}' }));
   await pg.goto(`${base}/?store=sammsara-demo&x=1#ads`); await pg.waitForSelector('#brand-retry');
   assert.match(await pg.textContent('#view h1'), /^Couldn’t load/);
@@ -429,7 +434,8 @@ test('13 months (the first in part), refilled-a-few-at-a-time and no-longer-on-s
     await pg.click(w < 760 ? '.ptable tr[data-month="2026-08"]' : '#brand-chart .mb[data-month="2026-08"]', { force: true }); await pg.waitForSelector('.ptable tr.on[data-month="2026-08"]');
     assert.equal(await pg.textContent('#mname'), w < 760 ? 'Aug 2026' : 'August 2026');   // phones: short month
     await pg.click('.scope button[data-scope="best"]'); await pg.waitForSelector('.scope button.on[data-scope="best"]');
-    await pg.goto(`${base}/?store=sammsara-demo&a=1#best`); await pg.waitForSelector('#scope-line');
+    await pg.goto(`${base}/?store=sammsara-demo&a=1#best`); await pg.waitForSelector('#view .headline h1');   // 4.13.0: Out now has no scope line (the switch says it)
+    if (await pg.$('#now-in')) { await pg.click('#now-in'); await pg.waitForTimeout(200); }   // 4.13.0: in-stock rows are one tap away
     assert.match(await pg.textContent('#view'), /Topped Up Table[\s\S]*?website top-up/); assert.ok(!/Check the warehouse|Enough stock/.test(await pg.textContent('#view')));
     await pg.goto(`${base}/?store=sammsara-demo&a=2#ads`); await pg.waitForSelector('#ads-keep .arow');
     assert.match(await pg.textContent('#ads-keep'), /Keep ads on: refilled a few at a time[\s\S]*Kept Table[\s\S]*refilled a few at a time/);
@@ -444,6 +450,7 @@ test('390: the drawer opens at the top; charts start at the newest days; Tab sta
   const pg = await open(390, 844, '/?store=sammsara-demo#best', '#view .mcard');
   await pg.click('#view .mcard:nth-of-type(1)'); await pg.waitForSelector('#drawer .pstory');
   await pg.evaluate(async () => { const c = document.querySelector('.drawer-card'); for (let y = 0; y < c.scrollHeight; y += 300) { c.scrollTop = y; await new Promise((r) => setTimeout(r, 40)); } });
+  await pg.evaluate(() => document.querySelectorAll('#drawer details.sec').forEach((d) => { d.open = true; }));
   await pg.waitForFunction(() => document.querySelectorAll('#drawer .lazy-chart.drawn svg').length === 3);
   assert.ok(await pg.$$eval('#drawer .chartbox', (b) => b.every((x) => x.scrollLeft >= x.scrollWidth - x.clientWidth - 2)), 'newest first');
   await pg.focus('#drawer-close'); await pg.keyboard.press('Shift+Tab');
@@ -466,7 +473,7 @@ test('1440 and 390: no brand-owner words or pages on any screen, the drawer incl
       assert.equal(await sideways(pg), 0);
     }
     for (const t of ['reorder', 'overview', 'stockouts']) { await pg.goto(`${base}/?store=sammsara-demo&o=${t}${w}#${t}`); await pg.waitForSelector('.brand-h h1'); }
-    for (const f of ['lost', 'out', 'pause']) { await pg.goto(`${base}/?store=sammsara-demo&f=${f}${w}#products`); await pg.waitForSelector(`[data-filter-products="${f}"]`); await pg.click(`[data-filter-products="${f}"]`); await pg.waitForTimeout(300); const hit = (await pg.innerText('#view')).match(BAD); assert.equal(hit && hit[0], null, `${w} products ${f}`); }
+    for (const f of ['lost', 'out', 'pause']) { await pg.goto(`${base}/?store=sammsara-demo&f=${f}${w}#products`); await pg.waitForSelector('#f-more'); if (await pg.isVisible(`[data-filter-products="${f}"]`)) await pg.click(`[data-filter-products="${f}"]`); else await pg.selectOption('#f-more', f); /* 4.13.0: phones keep 2 chips, the rest under More… */ await pg.waitForTimeout(300); const hit = (await pg.innerText('#view')).match(BAD); assert.equal(hit && hit[0], null, `${w} products ${f}`); }
     await pg.goto(`${base}/?store=sammsara-demo&d=${w}#best`); await pg.waitForSelector(w > 760 ? 'table[data-table="best"] tbody tr' : '.mcard h3'); await pg.click(w > 760 ? 'table[data-table="best"] tbody tr' : '.mcard h3'); await pg.waitForSelector('#drawer .pstory');
     const hit = (await pg.innerText('#drawer')).match(BAD); assert.equal(hit && hit[0], null, `${w} drawer`);
     assert.match(await pg.innerText('#view'), /#\d+ by sales/, 'the rank is on the row');
@@ -477,10 +484,10 @@ test('1440 and 390: no brand-owner words or pages on any screen, the drawer incl
 });
 
 /* 1.5.1: the working behind every number */
-test('1440 and 390: "Why this number": five steps, every month, where to check; the sum is on the Out now rows; adds up', opts, async () => {
+test('1440 and 390: "Why this number": five steps, every month, where to check; the sum lives in the product panel (not on the rows); adds up', opts, async () => {
   for (const [w, h] of [[1440, 900], [390, 844]]) {
     const pg = await open(w, h, '/?store=sammsara-demo#best', w > 760 ? 'table[data-table="best"] tbody tr' : '.mcard h3');
-    assert.match(await pg.innerText('#view'), /[\d.,]+ days × [\d.]+ a day × ₹[\d,]+/);
+    assert.ok(!/[\d.,]+ days × [\d.]+ a day × ₹[\d,]+/.test(await pg.innerText('#view')), '4.13.0: one figure per row');
     await pg.click(w > 760 ? 'table[data-table="best"] tbody tr' : '.mcard h3'); await pg.waitForSelector('#why', { state: 'attached' });
     assert.equal(await pg.$eval('#why', (d) => d.open), false, 'closed until asked'); assert.ok(await pg.evaluate(() => document.querySelector('#drawer-body').lastElementChild.id === 'why'), 'at the bottom of the panel');
     await pg.click('#why > summary'); await pg.waitForSelector('#why .why-steps');

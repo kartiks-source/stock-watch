@@ -3,6 +3,16 @@
 User-facing changes, newest first. Semver: minor when a number's rule changes or a feature lands, patch for fixes. The version in `package.json` matches the top heading. Versions before 0.9.0 were reconstructed from `docs/DEVLOG.md` on 20 Nov 2026 (no tags existed); dates are the DEVLOG dates. Per DEVLOG, nothing from 0.6.0 on has been deployed yet. Since 1.0.0-rc.1, `/health`, `/status` and the page footer show the version and the build's commit (SW-056); `test/docs.test.js` checks the top heading matches `package.json`.
 
 
+## 4.13.0 · 2026-11-30 · Out now, Ads, Products and the product panel: one job each, nothing said twice
+
+- Out now: the alerts are one closed line ("11 alerts"); one line under the headline ("Each more day costs about ₹4.2k"); only the products that are out, the in-stock ones one tap away; five columns on a computer; no dashes (a product out with no ₹ says why in words); ½ days.
+- Ads: "Pause 22 · Push 21"; Pause first, sold-out pages at its top; push rows lead with what they sell a day; definitions moved to the headings' tips; no Best-seller chip where every row is one; no amber or green figures.
+- Products: two filter chips on a phone (the rest under More…); one stats line on a computer, the brand page's ₹ text; days left in whole days (90+); a sum (Net sales if in stock), Category, Units sold, Share lost, Trend and Confidence start off (Columns turns them on); short phone cards; blank cells instead of dashes; one "Show all N" button.
+- Product panel: four numbers up front (Missed, Ran out, Sells, Stock now) with the rest under "More numbers"; price, stock level, busy months, month by month, active/draft, details and "Last 30 days, to the hour" closed by default; one status pill; one "since" date; grey in-stock calendar days.
+- Everywhere: red only for money; "Active", product codes and shop links live in the product panel, not in lists.
+- test/ui-budget.test.js measures these pages too (rows, columns, words before the first row, no dash cells, alerts one line, Pause first on a phone, the panel's four tiles and closed sections); docs/UI-CHECK.md names the one allowed repeat (the panel's summary sentence).
+- No money changes.
+
 ## 4.12.0 · 2026-11-30 · a simpler brand page, held to measured limits
 
 - The brand page says one thing per screen: the headline is one sentence ("18 of 52 best sellers ran out in November."); the money is in the tiles (Missed first, in red; other products' rough range in grey when there is one; Net sales); everything that explains (why a figure is held back or rough, the method, the scorecard, notes) sits under one closed "How sure are we?".
