@@ -104,18 +104,20 @@ function poissonMad(m) {
 function scorecard(F, bestAt, keep = null) {   // 4.9.0: keep(a, b) = only checks whose days a..b it accepts (the gate's measured months)
   const acc = () => ({ n: 0, p: new Set(), real: 0, guess: 0, err: 0, mad: 0, w: 0 });
   const S = { pretend: { best: acc(), other: acc() }, before: { best: acc(), other: acc() }, after: { best: acc(), other: acc() } };
+  const PM = { best: new Map(), other: new Map() };   // 4.11.0: the in-stock-days check by month (of its first day), for the rough range's low end
   const add = (k, r, t, a, b, o) => {
     if (keep && !keep(a, b)) return null;
     const s = speed(F, r, o); if (!s) return null;
     const u = guess(F, r, a, b, o), g = u * s.price, real = r.fn[b + 1] - r.fn[a], z = S[k][bestAt(r, t) ? 'best' : 'other'];
     z.n++; z.p.add(r.productId || r.id); z.real += real; z.guess += g; z.err += Math.abs(g - real); z.mad += poissonMad(u) * s.price;
+    if (k === 'pretend') { const mk = F.keys[a].slice(0, 7), M = PM[bestAt(r, t) ? 'best' : 'other']; const q = M.get(mk) || M.set(mk, acc()).get(mk); q.n++; q.p.add(r.productId || r.id); q.real += real; q.guess += g; z.mk = q; }
     return z;
   };
   const fullRun = (r, a, b) => { for (let i = a; i <= b; i++) if (r.st[i] !== 2) return false; return true; };
   for (const r of F.rows) {
     if (!usableRow(r)) continue;
     let last = -Infinity;   // 4.9.0: windows = checks of this row 30+ days apart (never overlapping), for the gate
-    for (let t = Math.max(LOOK, F.n - 300); t + 30 <= F.n; t += 7) if (fullRun(r, t, t + 29)) { const z = add('pretend', r, t, t, t + 29, t); if (z && t >= last + 30) { z.w++; last = t; } }
+    for (let t = Math.max(LOOK, F.n - 300); t + 30 <= F.n; t += 7) if (fullRun(r, t, t + 29)) { const z = add('pretend', r, t, t, t + 29, t); if (z && t >= last + 30) { z.w++; if (z.mk) z.mk.w++; last = t; } }
     for (const g of r.gaps) {
       if (g.before) continue;
       const t = g.a - 14; if (t >= LOOK && fullRun(r, t, g.a - 1)) add('before', r, g.a, t, g.a - 1, t);
@@ -127,6 +129,8 @@ function scorecard(F, bestAt, keep = null) {   // 4.9.0: keep(a, b) = only check
     out[k] = {};
     for (const [grp, z] of Object.entries(v)) out[k][grp] = z.real > 0 ? { n: z.n, products: z.p.size, real: Math.round(z.real), guess: Math.round(z.guess), total: Math.round((z.guess / z.real - 1) * 1e4) / 1e4, miss: Math.round(z.err / z.real * 1e4) / 1e4, floor: z.guess > 0 ? Math.round(z.mad / z.guess * 1e4) / 1e4 : null, ratio: z.guess > 0 ? Math.round(z.real / z.guess * 1e4) / 1e4 : null, ...(k === 'pretend' ? { windows: z.w } : {}) } : { n: z.n, products: z.p.size, ...(k === 'pretend' ? { windows: z.w } : {}) };
   }
+  /* 4.11.0: { best, other } → { 'YYYY-MM': { n, products, windows, ratio } } — not enumerable, so the scorecard's JSON (API, page) is unchanged */
+  Object.defineProperty(out, 'months', { value: Object.fromEntries(Object.entries(PM).map(([grp, M]) => [grp, Object.fromEntries([...M].map(([mk, q]) => [mk, { n: q.n, products: q.p.size, windows: q.w, ratio: q.guess > 0 ? Math.round(q.real / q.guess * 1e4) / 1e4 : null }]))])), enumerable: false });
   return out;
 }
 

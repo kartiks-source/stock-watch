@@ -50,20 +50,37 @@ const UNMEASURED = { show: false, code: 'unmeasured', reason: 'product sales don
  * Lock every closed month not locked yet with today's decisions; the open month uses the last locked measured month's.
  * locked = gate.json months ({} when none). → { add: { month: entry } (to lock), months: { month: { best, other } } (all, open included) }
  */
+/**
+ * 4.11.0 (ADR-0021): a group blocked because the method guessed HIGH on in-stock days (G1 below 0.85) gets a rough range on the brand
+ * page: high = the engine's ₹, low = ₹ × that month's own in-stock ratio (10+ products and windows) or else the 12-month one (≤ 1).
+ * None for "too few products" (no ratio), G1 above 1.15, G2, G3, G4, unmeasured. A closed month's ratio is locked with its decision.
+ */
+function rangeRatio(gi, d, g, mk) {
+  if (!d || d.show || d.code !== 'g1') return null;
+  if (d.rough != null) return d.rough;
+  const s = gi && gi.score, p = s && s.pretend && s.pretend[g];
+  if (!p || p.ratio == null || !(p.products >= T.G1_PRODUCTS) || !(p.windows >= T.G1_WINDOWS)) return null;
+  if (!/too high|more than really/.test(d.reason || '')) return null;   // high only (old and new words)
+  const pm = mk && s.months && s.months[g] && s.months[g][mk];
+  const own = pm && pm.ratio != null && pm.products >= T.G1_PRODUCTS && pm.windows >= T.G1_WINDOWS ? pm.ratio : null;
+  return Math.round(Math.min(1, own != null ? own : p.ratio) * 1e4) / 1e4;
+}
 function plan(gi, locked = {}, now = null, page = null) {
   const add = {}, months = {}, today = { best: decide(gi, 'best', page), other: decide(gi, 'other', page) };
+  const withR = (d, g, mk) => { const rr = rangeRatio(gi, d && { ...d, rough: undefined }, g, mk); return rr != null ? { ...d, rough: rr } : d; };   // the open month: its own ratio or the 12-month one, never another month's
   const final = (d) => !(d.code === 'g4' || d.code === 'checking');   // not enough months / days yet: judged again later, never locked blank
   let last = null;
-  for (const m of (gi && gi.months) || []) {
-    const e = locked[m.key] || null;
-    if (!m.closed && !e) { months[m.key] = last || today; continue; }   // the open month: never judged on its own
-    const measured = e && e.measured != null ? e.measured : m.measured, out = {}, put = {};
+  const ms = (gi && gi.months) || [], nextClosed = (i) => !!(ms[i + 1] && ms[i + 1].closed);   // 4.11.0: a month's in-stock checks run 30 days into the next month
+  for (const [i, m] of ms.entries()) {
+    const e = locked[m.key] || null, ripe = m.closed && nextClosed(i);   // its own ratio can be locked only once the next month has closed
+    if (!m.closed && !e) { const o = last || today; months[m.key] = { best: withR(o.best, 'best', m.key), other: withR(o.other, 'other', m.key) }; continue; }   // the open month: never judged on its own
+    const measured = e && e.measured != null ? e.measured : m.measured, out = {}, put = {}, fill = {};
     for (const g of ['best', 'other']) {   // 4.9.0: each group's month is locked on its own
-      if (e && e[g]) { out[g] = plain(e[g]); continue; }
-      const d = measured ? today[g] : UNMEASURED; out[g] = d;
-      if (m.closed && (!measured || final(d))) put[g] = d;
+      if (e && e[g]) { out[g] = plain(e[g]); const rr = rangeRatio(gi, e[g].rough != null || ripe ? out[g] : { ...out[g], rough: undefined }, g, e[g].rough != null || ripe ? m.key : null); if (rr != null) { out[g] = { ...out[g], rough: rr }; if (ripe && e[g].rough == null) fill[g] = rr; } continue; }   // 4.11.0: the ratio is locked once (when the next month has closed); until then the 12-month one, not locked
+      const d0 = measured ? today[g] : UNMEASURED, rr = rangeRatio(gi, d0, g, ripe ? m.key : null), d = rr != null ? { ...d0, rough: rr } : d0; out[g] = d;
+      if (m.closed && (!measured || final(d))) put[g] = ripe ? d : d0;   // locked without a ratio until the next month closes (then 'fill')
     }
-    if (Object.keys(put).length) add[m.key] = { ...(e ? {} : { at: now, measured, gap: m.gap }), ...put };
+    if (Object.keys(put).length || Object.keys(fill).length) add[m.key] = { ...(e ? {} : { at: now, measured, gap: m.gap }), ...put, ...(Object.keys(fill).length ? { fill } : {}) };
     months[m.key] = out;
     if (measured) last = out;
   }
@@ -82,26 +99,35 @@ const off = (d) => (d && !d.show ? d.code || 'withheld' : null);
 function withhold(t, months) {
   if (!t || !t.ok) return t;
   const keys = t.months.map((m) => m.key), now = months[keys[keys.length - 1]] || {}, rows = [];
+  const RG = {};   // 4.11.0 (ADR-0021): month → group → { low, high } of the rough ₹, kept apart (never in lost / counted / could)
   for (const x of t.rows) {
     const ms = {};
     let changed = false;
     for (const [k, c] of Object.entries(x.months)) {
       const d = months[k];
       if (!d || (d.best.show && d.other.show)) { ms[k] = c; continue; }
-      const parts = c.parts.map((p) => { const w = off(d[p.best ? 'best' : 'other']); return w && p.lost != null ? { ...p, lost: null, laterLost: null, units: null, no: 'gate', withheld: w } : p; });
+      const parts = c.parts.map((p) => {
+        const g = p.best ? 'best' : 'other', w = off(d[g]); if (!(w && p.lost != null)) return p;
+        const rr = d[g].rough, rl = rr != null && x.stockSeen === 'ok' && p.lost > 0 ? p.lost : null;   // a trusted stock count only
+        if (rl != null) { const z = ((RG[k] = RG[k] || {})[g] = RG[k][g] || { low: 0, high: 0 }); z.high += rl; z.low += rl * rr; }
+        return { ...p, lost: null, laterLost: null, units: null, no: 'gate', withheld: w, ...(rl != null ? { roughLost: rl } : {}) };
+      });
       if (parts.every((p, i) => p === c.parts[i])) { ms[k] = c; continue; }
       changed = true;
-      ms[k] = { ...c, parts, lost: Math.round(sumOf(parts.map((p) => p.lost))), later: Math.round(sumOf(parts.map((p) => p.laterLost))), withheld: off(d[c.best ? 'best' : 'other']) || off(d.other) };
+      const rl = parts.filter((p) => p.roughLost != null);
+      ms[k] = { ...c, parts, lost: Math.round(sumOf(parts.map((p) => p.lost))), later: Math.round(sumOf(parts.map((p) => p.laterLost))), withheld: off(d[c.best ? 'best' : 'other']) || off(d.other), ...(rl.length ? { roughLost: Math.round(sumOf(rl.map((p) => p.roughLost))) } : {}) };
     }
     const w = off(now[x.best ? 'best' : 'other']);
     if (!changed) { rows.push(w ? { ...x, withheld: w } : x); continue; }
     const cells = Object.values(ms);
-    rows.push({ ...x, months: ms, lost: Math.round(sumOf(cells.map((c) => c.lost))), lostBest: Math.round(sumOf(cells.filter((c) => c.best).map((c) => c.lost))), later: Math.round(sumOf(cells.map((c) => c.later))), low: undefined, high: undefined, ...(w ? { withheld: w } : {}) });
+    const rc = cells.filter((c) => c.roughLost != null);
+    rows.push({ ...x, months: ms, ...(rc.length ? { roughLost: Math.round(sumOf(rc.map((c) => c.roughLost))) } : {}), lost: Math.round(sumOf(cells.map((c) => c.lost))), lostBest: Math.round(sumOf(cells.filter((c) => c.best).map((c) => c.lost))), later: Math.round(sumOf(cells.map((c) => c.later))), low: undefined, high: undefined, ...(w ? { withheld: w } : {}) });
   }
   const gone = (o) => ({ ...o, lost: null, later: null, low: null, high: null });
   const mon = t.months.map((m) => {
     const d = months[m.key]; if (!d) return m;
     const b = off(d.best), a = b || off(d.other), o = { ...m, best: b ? { ...gone(m.best), withheld: b } : m.best, all: a ? { ...gone(m.all), withheld: a } : m.all };
+    if (RG[m.key]) o.rough = Object.fromEntries(Object.entries(RG[m.key]).map(([g, z]) => [g, { low: Math.round(z.low), high: Math.round(z.high) }]));
     Object.defineProperty(o, 'ids', { value: m.ids, enumerable: false });
     return o;
   });
@@ -112,6 +138,8 @@ function withhold(t, months) {
     const lost = shown.length ? Math.round(sumOf(shown.map((m) => m[k].lost))) : null;
     year[k] = { ...t.year[k], lost, later: shown.length ? Math.round(sumOf(shown.map((m) => m[k].later))) : null, low: null, high: null, open: null, could: lost == null ? null : (k === 'best' ? t.year.bestSold : t.year.sold) + lost, withheld: w[k].withheld, part: shown.length > 0 };
   }
+  const yr = {}; for (const m of mon) for (const [g, z] of Object.entries(m.rough || {})) { const q = (yr[g] = yr[g] || { low: 0, high: 0 }); q.low += z.low; q.high += z.high; }
+  if (Object.keys(yr).length) year.rough = yr;   // 4.11.0: the months' rough ranges added up, kept apart from every total
   return { ...t, rows, months: mon, year, gate: { months, now } };
 }
 
@@ -232,9 +260,9 @@ function lock(add) {
   const ks = Object.keys(add || {}); if (!ks.length) return [];
   const d = file().read() || {}, months = { ...(d.months || {}) }, out = [];
   for (const k of ks) {   // a month or a group already locked is never replaced; a group locked later joins its month
-    const e = months[k] || {}, n = { ...add[k] };
-    for (const g of ['best', 'other']) if (e[g]) delete n[g];
-    if (!n.best && !n.other && months[k]) continue;
+    const e = { ...(months[k] || {}) }, n = { ...add[k] }, fill = n.fill || {}; delete n.fill; let f = false;
+    for (const g of ['best', 'other']) if (e[g]) { delete n[g]; if (fill[g] != null && e[g].rough == null) { e[g] = { ...e[g], rough: fill[g] }; f = true; } }   // 4.11.0: only a missing ratio is added, nothing replaced
+    if (!n.best && !n.other && months[k] && !f) continue;
     months[k] = { ...n, ...e, ...(n.best ? { best: n.best } : {}), ...(n.other ? { other: n.other } : {}) }; out.push(k);
   }
   if (out.length) file().write({ v: 1, months });
@@ -243,4 +271,4 @@ function lock(add) {
 
 const clear = () => { try { file().write({}); } catch { /* nothing to clear */ } };
 
-module.exports = { NO_ID, roughOf, roughs, g1Holds, LONG_CLOSURE, T, decide, plan, withhold, stripReport, offOf, readSnapshots, UNMEASURED, ROW, TOT, FILE_NAME, locked, lock, clear, all: () => file().read(), reset: () => file().reset() };
+module.exports = { NO_ID, roughOf, rangeRatio, roughs, g1Holds, LONG_CLOSURE, T, decide, plan, withhold, stripReport, offOf, readSnapshots, UNMEASURED, ROW, TOT, FILE_NAME, locked, lock, clear, all: () => file().read(), reset: () => file().reset() };

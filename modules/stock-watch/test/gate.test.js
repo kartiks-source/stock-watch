@@ -242,3 +242,65 @@ test('4.10.3: a month locked with the old "Shopify can see stock-outs" words is 
   assert.equal(r.months['2026-01'].best.reason, 'Shopify keeps a reliable stock count for only 42% of best-seller sales (we need 80%), so we can’t count a ₹ for their empty days');
   assert.equal(r.months['2026-01'].other.reason, 'only 2 full months so far where product sales match the shop’s total (needs 3)', 'other reasons untouched');
 });
+
+/* ---------- 4.11.0 (ADR-0021): the rough range for a group blocked because the guess ran HIGH on in-stock days ---------- */
+test('4.11.0 rangeRatio: G1 high only; that month’s own ratio when it has 10+ products and windows, else the 12-month; none for too few, G1 low, G2, G3', () => {
+  const gi = { score: { pretend: { other: { ratio: 0.74, products: 20, windows: 20 } } } };
+  Object.defineProperty(gi.score, 'months', { value: { other: { '2026-05': { ratio: 0.6, products: 12, windows: 12 }, '2026-06': { ratio: 0.9, products: 5, windows: 5 } } } });
+  const hi = { show: false, code: 'g1', reason: 'our estimate came out 35% too high when checked against real sales on in-stock days' };
+  assert.equal(G.rangeRatio(gi, hi, 'other', '2026-05'), 0.6, 'its own month');
+  assert.equal(G.rangeRatio(gi, hi, 'other', '2026-06'), 0.74, 'too few of its own: the 12 months');
+  assert.equal(G.rangeRatio(gi, hi, 'other', '2026-11'), 0.74, 'no checks that month (the open month)');
+  assert.equal(G.rangeRatio(gi, { ...hi, reason: 'tested on in-stock days, our method guesses 35% more than really sold' }, 'other', '2026-05'), 0.6, 'old words');
+  assert.equal(G.rangeRatio(gi, { ...hi, reason: 'our estimate came out 20% too low when checked against real sales on in-stock days' }, 'other', '2026-05'), null, 'G1 low: no range');
+  assert.equal(G.rangeRatio(gi, { show: false, code: 'g1', reason: 'too few products to test on in-stock days (4, needs 10)' }, 'other', '2026-05'), null, 'too few products');
+  for (const code of ['g2', 'g3', 'g4', 'unmeasured', 'checking']) assert.equal(G.rangeRatio(gi, { ...hi, code }, 'other', '2026-05'), null, code);
+  assert.equal(G.rangeRatio({ score: { pretend: { other: { ratio: 0.74, products: 4, windows: 20 } } } }, hi, 'other', '2026-05'), null, 'the 12 months too few');
+  assert.equal(G.rangeRatio(gi, { ...hi, rough: 0.81 }, 'other', '2026-05'), 0.81, 'a locked ratio is kept');
+  assert.equal(G.rangeRatio(gi, { show: true, code: null, reason: null }, 'other', '2026-05'), null, 'shown: no range');
+});
+
+test('4.11.0 lock: a month locked before 4.11.0 gets its ratio once (nothing else changes); a locked ratio is never replaced', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sw-4110-')), scope = require('../src/scope'); scope.useDir(dir);
+  scope.run('t4110', () => {
+    G.reset && G.reset(); G.clear();
+    const hi = { show: false, code: 'g1', reason: 'our estimate came out 35% too high when checked against real sales on in-stock days' }, ok = { show: true, code: null, reason: null };
+    G.lock({ '2026-05': { at: 1, measured: true, gap: 0, best: ok, other: hi } });
+    const gi = { days: 400, months: [{ key: '2026-05', closed: true, measured: true }, { key: '2026-06', closed: true, measured: true }], score: { pretend: { other: { ratio: 0.74, products: 20, windows: 20 } } } };
+    Object.defineProperty(gi.score, 'months', { value: { other: { '2026-05': { ratio: 0.6, products: 12, windows: 12 } } } });
+    const P = G.plan(gi, G.locked());
+    assert.deepEqual(P.add['2026-05'].fill, { other: 0.6 }); assert.equal(P.months['2026-05'].other.rough, 0.6);
+    G.lock(P.add); const e = G.locked()['2026-05'];
+    assert.equal(e.other.rough, 0.6); assert.equal(e.other.reason, hi.reason); assert.deepEqual(e.best, ok); assert.equal(e.at, 1);
+    G.lock({ '2026-05': { fill: { other: 0.9 } } }); assert.equal(G.locked()['2026-05'].other.rough, 0.6, 'never replaced');
+    const P2 = G.plan(gi, G.locked()); assert.equal(P2.add['2026-05'], undefined, 'nothing more to lock');
+    G.clear();
+    /* a month's own checks run 30 days into the next: October closes while November is open → shown at the 12-month ratio, locked without one; when November closes → October's own */
+    const g2 = (novClosed) => { const x = { days: 400, months: [{ key: '2026-10', closed: true, measured: true }, { key: '2026-11', closed: novClosed, measured: true }], score: { pretend: { other: { ratio: 0.74, products: 20, windows: 20 } } } };
+      Object.defineProperty(x.score, 'months', { value: { other: { '2026-10': { ratio: 0.62, products: 15, windows: 15 } } } }); return x; };
+    G.lock({ '2026-10': { at: 1, measured: true, gap: 0, best: ok, other: hi } });   // October's decision, locked when it closed (no ratio yet)
+    const Q1 = G.plan(g2(false), G.locked()); assert.equal(Q1.months['2026-10'].other.rough, 0.74, 'not ripe: the 12 months'); assert.equal(Q1.add['2026-10'], undefined, 'nothing locked yet');
+    assert.equal(G.locked()['2026-10'].other.rough, undefined);
+    const Q2 = G.plan(g2(true), G.locked()); assert.deepEqual(Q2.add['2026-10'].fill, { other: 0.62 }, 'November closed: October’s own'); assert.equal(Q2.months['2026-10'].other.rough, 0.62);
+    G.lock(Q2.add); assert.equal(G.locked()['2026-10'].other.rough, 0.62);
+    G.clear();
+  });
+});
+
+test('4.11.0 withhold: the rough ₹ sits in new fields only (roughLost, rough.low/high); every red total is the same as without it', () => {
+  const { y, cat } = storeOf(), t = T.report(y, cat, opts), ok = { show: true, code: null, reason: null }, hi = { show: false, code: 'g1', reason: 'our estimate came out 35% too high when checked against real sales on in-stock days' };
+  for (const x of t.rows) x.stockSeen = 'ok';
+  const plainM = Object.fromEntries(t.months.map((m) => [m.key, { best: ok, other: hi }])), roughM = Object.fromEntries(t.months.map((m) => [m.key, { best: ok, other: { ...hi, rough: 0.7 } }]));
+  const a = G.withhold(t, plainM), b = G.withhold(t, roughM);
+  assert.equal(b.year.best.lost, a.year.best.lost); assert.equal(b.year.all.lost, null);
+  for (const m of b.months) { const o = a.months.find((z) => z.key === m.key); assert.equal(m.best.lost, o.best.lost); assert.equal(m.all.lost, o.all.lost); }
+  for (const x of b.rows) { const o = a.rows.find((z) => z.id === x.id); assert.equal(x.lost, o.lost); assert.equal(x.lostBest, o.lostBest); }
+  const other = t.rows.filter((x) => !x.best).reduce((s, x) => s + Object.values(x.months).reduce((q, c) => q + c.parts.filter((p) => !p.best && p.lost > 0).reduce((r, p) => r + p.lost, 0), 0), 0);
+  assert.ok(other > 0, 'the fixture has other-product ₹');
+  assert.ok(Math.abs(b.year.rough.other.high - other) <= t.months.length, `high = the engine’s other ₹ (${b.year.rough.other.high} vs ${Math.round(other)})`);
+  assert.ok(Math.abs(b.year.rough.other.low - other * 0.7) <= t.months.length, 'low = high × the ratio');
+  assert.ok(b.rows.some((x) => x.roughLost > 0) && b.rows.every((x) => x.roughLost == null || x.best === false || Object.values(x.months).some((c) => !c.best)), 'rows of other products carry roughLost');
+  assert.ok(!a.year.rough && a.rows.every((x) => x.roughLost == null), 'no ratio: no range');
+  for (const x of t.rows) x.stockSeen = 'unsure';
+  const c = G.withhold(t, roughM); assert.ok(!c.year.rough, 'a stock count we don’t trust: no range');
+});

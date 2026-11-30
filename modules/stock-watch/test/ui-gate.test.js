@@ -215,6 +215,43 @@ test('4.10.3: best sellers can’t be measured, other products can: All products
   }
 });
 
+test('4.11.0: other products blocked because the guess ran high: a grey rough range apart from the red best-seller ₹ (headline, tile, Past months, rows); the red ₹ is the same as without it', opts, async () => {
+  /* a store whose count drops with each sale (so the stock count is trusted), refilled to 40 below 5 and after each stock-out */
+  const seenYear = () => { const y = made(ids); for (const id of ids) { const by = y.sales.by[id], mv = {}; let L = 40, prev = 40; const k = ids.indexOf(id);
+    const out = (i) => (i >= DAYS - 70 + k % 5 && i < DAYS - 60 + k % 5) || (i >= DAYS - 25 + k % 5 && i < DAYS - 18 + k % 5) || (k < 3 && i >= DAYS - 8);
+    for (let i = 0; i < DAYS; i++) { if (out(i)) L = 0; else { if (L <= 0 || L < 5) L = 40; L -= by[DAY(i)] ? by[DAY(i)][0] : 0; } if (L !== prev) mv[DAY(i)] = L - prev; prev = L; }
+    y.moves.by[id] = mv; y.anchor.levels[id] = L; } return y; }; const sy = seenYear();
+  scope.run('sammsara-demo', () => { year.save(sy); const d = store.load(); for (const id of ids) d.catalog[id].stock = Math.max(0, sy.anchor.levels[id]); store.save && store.save(d); require('../src/cache').bump(); });
+  const write = (rough, code = 'g1') => scope.run('sammsara-demo', () => {
+    const gate = require('../src/gate'), ok = { show: true, code: null, reason: null }, off = code === 'g1' ? { show: false, code: 'g1', reason: 'our estimate came out 30% too high when checked against real sales on in-stock days', ...(rough ? { rough } : {}) } : { show: false, code: 'g3', reason: 'Shopify keeps a reliable stock count for only 40% of other products’ sales (we need 80%), so we can’t count a ₹ for their empty days' }, months = {};
+    for (let i = 0; i < 15; i++) months[new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() - i, 1)).toISOString().slice(0, 7)] = { at: 1, measured: true, gap: 0, best: ok, other: off };
+    fs.writeFileSync(path.join(scope.dir(), 'gate.json'), JSON.stringify({ v: 1, months })); gate.reset(); require('../src/cache').bump();
+  });
+  const red = async (w, h) => { const pg = await page(w, h, '/?store=sammsara-demo', '#view .brand-h h1'); await pg.click('.scope button[data-scope="all"]'); await pg.waitForFunction(() => /products ran out/.test(document.querySelector('.brand-h h1').textContent)); return pg; };
+  write(0.7);
+  { const a = JSON.stringify(await (await fetch(`${base}/api/brand?store=sammsara-demo`)).json()), v = JSON.stringify(await (await fetch(`${base}/api/v1/brand?store=sammsara-demo`)).json());
+    assert.ok(/"roughLost"/.test(a) && /"rough"/.test(a), 'the brand page gets the range'); assert.ok(!/"rough(Lost)?"/.test(v), 'API v1 keeps its contract: no rough fields: '); }
+  for (const [w, h] of SIZES) {
+    const pg = await red(w, h);
+    const h1 = await pg.innerText('.brand-h h1');
+    assert.match(h1, /The \d+ best sellers? among them missed about ₹[\d.,]+(k| lakh)?\. The other \d+: a rough (₹[\d.]+(–[\d.]+ lakh|k–[\d.]+k)|about ₹[\d.]+( lakh|k)), kept separate\.$/, h1);
+    assert.equal(await pg.innerText('#gate-why'), 'Why a range: we can’t check other products on the days they were sold out. High end = our guess. Low end = our guess cut to match how they sold when in stock (each month’s own check where we have one, else the last 12 months). Neither end is proven.');
+    assert.match(await pg.innerText('#tile-rough'), /^Other products (₹[\d.]+(–[\d.]+ lakh|k–[\d.]+k)|about ₹[\d.]+( lakh|k)), rough$/);
+    assert.ok(!/\d+%/.test(await pg.innerText('#gate-why')), 'no percent: each month has its own cut');
+    const rs = await pg.$$eval('.ptable .rg', (e) => e.map((x) => x.textContent)); assert.ok(rs.length > 0 && rs.every((t) => /^other (about )?₹.+ rough$/.test(t)), rs.join('|'));
+    assert.match(await pg.innerText('#past p.small'), /Other products: a rough range \(grey\), never added in/);
+    const tileRed = await pg.innerText('#tile-missed .tv'), rowsRed = await pg.$$eval('.ptable tbody tr td:nth-child(3) b.lostv', (e) => e.map((x) => x.textContent));
+    if (await pg.$('#brand-all')) { await pg.click('#brand-all'); await pg.waitForTimeout(200); }
+    assert.ok((await pg.$$eval('#olist .omoney .roughv', (e) => e.length)) > 0, 'other products’ rows: grey ₹ with "rough"');
+    assert.equal(await sideways(pg), 0, `${w}`); assert.deepEqual(pg.errors, []);
+    await pg.context().close();
+    /* the same page with other products blocked for a reason that gets no range (G3): the red ₹ is identical */
+    write(null, 'g3'); const pg2 = await red(w, h);
+    assert.equal(await pg2.innerText('#tile-missed .tv'), tileRed, 'red tile unchanged'); assert.deepEqual(await pg2.$$eval('.ptable tbody tr td:nth-child(3) b.lostv', (e) => e.map((x) => x.textContent)), rowsRed, 'red Past months unchanged');
+    assert.equal(!!(await pg2.$('#tile-rough')), false, 'G3: no range'); await pg2.context().close(); write(0.7);
+  }  scope.run('sammsara-demo', () => { year.save(made(ids)); const d = store.load(); ids.forEach((id, k) => { d.catalog[id].stock = k < 3 ? 0 : 40; }); store.save && store.save(d); require('../src/cache').bump(); });   // the shared store as before
+});
+
 test('4.10.1: some months count every product, some best sellers only: the columns stay, one line says why a month has none; a past month shut by its own lock says so', opts, async () => {
   scope.run('sammsara-demo', () => {
     const gate = require('../src/gate'), ok = { show: true, code: null, reason: null }, months = {};
