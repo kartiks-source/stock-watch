@@ -103,14 +103,15 @@ function gateInOf(F, y, gm, first, locked, onList) {
   const months = gm.map((m) => { const gap = m.shop > 0 ? m.rows / m.shop - 1 : null, noId = m.shop > 0 ? Math.max(0, 1 - (byAll.get(m.key) || 0) / m.shop) : null; return { key: m.key, shop: Math.round(m.shop), rows: Math.round(m.rows), gap: gap == null ? null : r4(gap), noId: noId == null ? null : r4(noId), closed: m.over,
     measured: locked && Object.hasOwn(locked, m.key) ? !!locked[m.key] : !!(m.over && gap != null && Math.abs(gap) <= GAP) }; });
   const meas = new Set(months.filter((m) => m.measured).map((m) => m.key)), at = new Map(gm.map((m) => [m.key, m]));
-  const tot = { best: 0, other: 0 }, ok = { best: 0, other: 0 };
+  const tot = { best: 0, other: 0 }, ok = { best: 0, other: 0 }, by = { best: {}, other: {} };   // 4.14.1: by = ₹ per stock label, the same base the check uses
   for (const r of F.rows) {
-    const seen = A.stockSeenOf({ always: r.alwaysNow, unsure: r.unsure, ...A.seenOf(y, r.id, F.keys[first], F.keys[F.n - 1]) }) === 'ok';
-    for (const k of meas) { const m = at.get(k); let v = 0; for (let i = m.a; i <= m.b; i++) v += r.net[i]; if (!v) continue; const g = onList(k, r.id) ? 'best' : 'other'; tot[g] += v; if (seen) ok[g] += v; }
+    const lab = A.stockSeenOf({ always: r.alwaysNow, unsure: r.unsure, ...A.seenOf(y, r.id, F.keys[first], F.keys[F.n - 1]) }), seen = lab === 'ok';
+    for (const k of meas) { const m = at.get(k); let v = 0; for (let i = m.a; i <= m.b; i++) v += r.net[i]; if (!v) continue; const g = onList(k, r.id) ? 'best' : 'other'; tot[g] += v; if (seen) ok[g] += v; by[g][lab] = (by[g][lab] || 0) + v; }
   }
+  const mix = Object.fromEntries(['best', 'other'].map((g) => [g, tot[g] > 0 ? Object.fromEntries(Object.entries(by[g]).map(([l, v]) => [l, r4(v / tot[g])])) : null]));
   const monthOf = (i) => F.keys[Math.min(i, F.n - 1)].slice(0, 7);
   const score = M.scorecard(F, F.bestAt, (a, b) => meas.has(monthOf(a)) && meas.has(monthOf(b)));
-  return { days: F.n, months, seen: { best: tot.best > 0 ? r4(ok.best / tot.best) : null, other: tot.other > 0 ? r4(ok.other / tot.other) : null }, score };
+  return { days: F.n, months, seen: { best: tot.best > 0 ? r4(ok.best / tot.best) : null, other: tot.other > 0 ? r4(ok.other / tot.other) : null }, mix, score };
 }
 
 /**

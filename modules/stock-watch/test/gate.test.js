@@ -304,3 +304,12 @@ test('4.11.0 withhold: the rough ₹ sits in new fields only (roughLost, rough.l
   for (const x of t.rows) x.stockSeen = 'unsure';
   const c = G.withhold(t, roughM); assert.ok(!c.year.rough, 'a stock count we don’t trust: no range');
 });
+
+test('4.14.1: gateIn.mix = the stock-count check\'s own shares (same months, each month\'s list): its "ok" share is the check\'s figure and the shares add up to 1', () => {
+  const { y, cat } = storeOf(), t = T.report(y, cat, opts), gi = t.gateIn;
+  for (const g of ['best', 'other']) {
+    const m = gi.mix && gi.mix[g]; if (!m) continue;
+    assert.ok(Math.abs((m.ok || 0) - (gi.seen[g] || 0)) < 1e-3, `${g}: ok ${m.ok} = seen ${gi.seen[g]}`);
+    assert.ok(Math.abs(Object.values(m).reduce((s, v) => s + v, 0) - 1) < 2e-3, `${g}: shares add up to 1 (${JSON.stringify(m)})`);
+  }
+});
