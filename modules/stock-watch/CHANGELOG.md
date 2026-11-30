@@ -3,6 +3,15 @@
 User-facing changes, newest first. Semver: minor when a number's rule changes or a feature lands, patch for fixes. The version in `package.json` matches the top heading. Versions before 0.9.0 were reconstructed from `docs/DEVLOG.md` on 20 Nov 2026 (no tags existed); dates are the DEVLOG dates. Per DEVLOG, nothing from 0.6.0 on has been deployed yet. Since 1.0.0-rc.1, `/health`, `/status` and the page footer show the version and the build's commit (SW-056); `test/docs.test.js` checks the top heading matches `package.json`.
 
 
+## 4.14.0 · 2026-11-30 · blocked brands get a fix list; the product panel stays open on a computer; print for meetings
+
+- A brand whose missed sales can't be measured because of its stock data: the Missed tile says "can’t measure yet · N fixes ›" (or "why ›"), and opens "What the brand must fix" under the tiles: the stock-count check's own line, then up to 3 causes from the tool's own checks (sales channels that don't lower Shopify stock, best-seller sales whose count goes below zero or doesn't add up, whose stock doesn't go down when sold, or that keep selling at 0), and one honest line on timing ("expect 6–12 months before this check can pass", or "Even after these fixes, keep-selling items stop this check reaching 80%"). Only for stock or months blocks.
+- A product with no ₹ says why in words where the ₹ would be: "no ₹ · stock doesn’t move with sales / stock log doesn’t add up / keeps selling at 0".
+- The product panel's sections stay open on a computer (closed on a phone); whatever you open or close is remembered. More numbers stays closed.
+- Print (Cmd/Ctrl+P): a clean one-pager with the brand's name, no navigation or buttons; a blocked brand prints its fix list and "stock count reliable for X% of sales".
+- Out now with nothing out shows the in-stock list instead of an empty page.
+- No money changes.
+
 ## 4.13.0 · 2026-11-30 · Out now, Ads, Products and the product panel: one job each, nothing said twice
 
 - Out now: the alerts are one closed line ("11 alerts"); one line under the headline ("Each more day costs about ₹4.2k"); only the products that are out, the in-stock ones one tap away; five columns on a computer; no dashes (a product out with no ₹ says why in words); ½ days.
