@@ -25,6 +25,9 @@
   }
   /* 1.4.6: the switch filters the rows of Restock list and All products */
   const bestOnly = () => !!window.SW_BRAND && SW_BRAND.scope() === 'best';
+  const PH = () => matchMedia('(max-width: 759.98px)').matches;   // 4.13.0
+  const tm1 = (v) => (v >= 1e7 ? `₹${(v / 1e7).toFixed(2)} Cr` : v >= 1e5 ? `₹${(v / 1e5).toFixed(1)} lakh` : money(v));   // the brand page's own ₹ text
+  const cellOf = (c, r) => { const v = c.f ? c.f(r) : esc(r[c.k]); return v === '–' || v === '<span class="muted">–</span>' ? '' : v; };   // 4.13.0: an empty cell, never a dash
   const scoped = (list) => (bestOnly() ? list.filter((p) => p.abc === 'A') : list);
   const pcs = (p) => inr.format(Math.max(0, p.stock));   // an oversold −1 reads as 0 (nobody can buy it)
   const ASSUME = [
@@ -332,12 +335,12 @@
     if (!rows.length) return `<div class="tbl"><div class="empty">${esc(empty)}</div></div>`;
     const total = rows.length, limit = state.limit[id] || PAGE;
     rows = rows.slice(0, limit);
-    const more = total > rows.length ? `<div class="more"><button class="btn ghost" data-more="${id}">Show ${Math.min(PAGE, total - rows.length)} more</button><span class="muted">${inr.format(rows.length)} of ${inr.format(total)}</span><button class="btn ghost" data-more="${id}" data-all="1">Show all</button></div>` : '';
+    const more = total > rows.length ? `<div class="more"><button class="btn ghost" data-more="${id}" data-all="1">Show all ${inr.format(total)}</button></div>` : '';   // 4.13.0: one button
     cols = cols.filter(colVisible);
     const W = state.colW[colKey(id)], fixed = W && cols.every((c) => W[c.k]);
     if (fixed) { const sum = cols.reduce((a, c) => a + W[c.k], 0), room = tableRoom(); if (sum > room) cols.forEach((c) => { W[c.k] = Math.max(40, Math.floor((W[c.k] * room) / sum)); }); }
     const desk = `<div class="tbl desk"><table data-table="${id}" class="${fixed ? 'fixed' : ''}" ${fixed ? `style="width:${cols.reduce((a, c) => a + W[c.k], 0)}px"` : ''}><thead><tr>${cols.map((c) => `<th class="${c.r ? 'r' : ''}${c.pr ? ' p' + c.pr : ''}" data-k="${c.k}"${c.opt ? ' data-opt="1"' : ''} tabindex="0" aria-sort="${s && s.k === c.k ? (s.dir > 0 ? 'ascending' : 'descending') : 'none'}"${c.tip ? ` title="${esc(c.tip)}"` : ''}${fixed ? ` style="width:${W[c.k]}px"` : ''}>${esc(c.label)}${s && s.k === c.k ? (s.dir > 0 ? ' ↑' : ' ↓') : ''}<span class="rz" title="Drag to resize · double-click to reset all columns"></span></th>`).join('')}</tr></thead>
-      <tbody>${rows.map((r) => `<tr data-id="${esc(r.id)}" tabindex="0">${cols.map((c) => `<td class="${c.r ? 'r' : ''}${c.nw ? ' nw' : ''}${c.pr ? ' p' + c.pr : ''}">${c.f ? c.f(r) : esc(r[c.k])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+      <tbody>${rows.map((r) => `<tr data-id="${esc(r.id)}" tabindex="0">${cols.map((c) => `<td class="${c.r ? 'r' : ''}${c.nw ? ' nw' : ''}${c.pr ? ' p' + c.pr : ''}">${cellOf(c, r)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
     if (!card) return desk + more;
     const cur = s ? `${s.k}|${s.dir}` : '';
     const opts = cols.filter((c) => (c.r || c.val) && !['status', 'name', 'type', 'start', 'end'].includes(c.k))
@@ -438,7 +441,7 @@
   const outDot = (p) => (p.stock != null && p.stock <= 0 ? '<span class="dot" title="Out of stock now"></span>' : '');
   const bestTag = (p) => (p.abc === 'A' ? '<span class="best" title="Best seller: among the products making the top 80% of sales">Best seller</span>' : '');
   /* 1.4.0: picture left, name + code stacked, Shopify / website links (public/prod.js, LOGIC §19) */
-  const nameCell = (p, tag = true, sp = false) => SW_PROD.cell(p, { before: `${sp ? `<span class="ispark">${spark(p, 40, 12)}</span>` : ''}${outDot(p)}`, extra: tag ? bestTag(p) : '' });
+  const nameCell = (p, tag = true, sp = false) => SW_PROD.cell(p, { before: `${sp ? `<span class="ispark">${spark(p, 40, 12)}</span>` : ''}`, extra: tag && !bestOnly() ? bestTag(p) : '' });   // 4.13.0: no red dot (the status says Out); no star where every row is a best seller
   /* SW-021: trend in the decision rows. ≥ 1400 px: its own cell (48×16 spark + chip); narrower: a 40×12 spark at the
      start of the name cell (no extra column; at the start so a long name's … never hides it, and the sparks line up) */
   const trendCell = (p) => `<span class="trc">${spark(p, 48, 16)}${trendOnly(p)}</span>`;
@@ -447,7 +450,8 @@
   /* columns picker: every column is on by default (show everything); untick to hide one, remembered on this browser.
      Optional columns that don't fit the screen step aside on their own (fitTables), last first, so the page never scrolls sideways. */
   const colsOff = (() => { try { return JSON.parse(localStorage.getItem('sw-cols-off') || '{}'); } catch { return {}; } })();
-  const showCol = (id, c) => (!c.opt || !(colsOff[id] || []).includes(c.k)) && !window.SW_ROLES?.hidesCol(id, c.k);   // a role view can remove default columns (SW-020)
+  const DEF_OFF = { products: ['could', 'type', 'unitsSold', 'lostPct', 'trendPct', 'confidence'] };   // returns stay: they only appear when the data has them   // pieces sold and share lost repeat Net sales / Missed; Columns turns them on   // 4.13.0: a sum (net + missed) and Category start hidden; Columns turns them on
+  const showCol = (id, c) => (!c.opt || !(colsOff[id] || DEF_OFF[id] || []).includes(c.k)) && !window.SW_ROLES?.hidesCol(id, c.k);   // a role view can remove default columns (SW-020)
   function colPicker(id, cols) {
     const opt = cols.filter((c) => c.opt); if (!opt.length) return '';
     return `<details class="colpick desk"><summary class="btn ghost">Columns</summary><div class="menu">${opt.map((c) => `<label><input type="checkbox" data-col="${id}|${c.k}" ${showCol(id, c) ? 'checked' : ''}> ${esc(c.label)}</label>`).join('')}</div></details>`;
@@ -463,11 +467,10 @@
     toast(label, { label: 'Undo', run: async () => { await api('/api/onorder', { method: 'POST', body: JSON.stringify({ items: items.map((i) => ({ id: i.id, clear: true })) }) }); await reloadReport(); toast('Order mark removed'); } });
   }
 
+  const dl = (d) => (d > 90 ? '90+' : inr.format(Math.max(0, Math.round(d))));   // 4.13.0: whole days; past 90 it doesn't change a decision
   function daysCell(p) {
-    if (p.daysLeft == null) return p.stock != null && p.stock <= 0 ? '<span class="lostv">0</span>' : '–';
-    const S = state.report.settings, warn = S.leadDays + S.safetyDays;
-    const color = p.daysLeft <= 3 ? '#C8344F' : p.daysLeft <= warn ? '#C27416' : '#0978BE';
-    return `<span class="days"><span class="num ${p.daysLeft <= 3 ? 'lostv' : ''}">${n1(p.daysLeft)}</span><span class="meter"><i style="width:${Math.min(100, (p.daysLeft / (warn + 7)) * 100)}%;background:${color}"></i></span></span>`;
+    if (p.daysLeft == null || (p.stock != null && p.stock <= 0)) return '';   // out: the status says it
+    return `<span class="num">${dl(p.daysLeft)}</span>`;   // ink: red is for money
   }
   /* SW-024: one plain sentence (LOGIC.md §15a), the same text the drawer and the digest use */
   /* short: the Reorder table leaves out the " · supplier takes N d" tail, the same on most rows and in Plan settings (critic UI-3); the tooltip keeps it */
@@ -614,7 +617,7 @@
       { k: 'lost', label: 'Sales lost', r: 1, tip: `Sales lost to stock-outs ${inPeriod()}: red = in the headline; grey = not (estimate, not restocked)`, f: lostCell, val: lostSort },
       { k: 'stock', label: 'In stock', r: 1, opt: 1, f: pcs },
       { k: 'perDay', label: 'Sells', r: 1, opt: 1, tip: 'How fast it sells while in stock (exact rate per in-stock day used in the maths)', f: (p) => `<span title="${n1(p.perDay)} per in-stock day">${rate(p.perDay)}</span>` },
-      { k: 'trendPct', label: 'Trend', pr: 'w', tip: trendTip(), f: trendCell, val: (p) => p.trendPct ?? (p.trendNew ? 999 : -999) },
+      { k: 'trendPct', label: 'Trend', pr: 'w', opt: 1, tip: trendTip(), f: trendCell, val: (p) => p.trendPct ?? (p.trendNew ? 999 : -999) },
       { k: 'outs', label: 'Times out', r: 1, opt: 1 },
     ];
     const picked = [...state.pick].filter((id) => r.reorder.some((p) => p.id === id && canPick(p)));
@@ -757,11 +760,11 @@
     { k: 'daysLeft', label: 'Days left', ...(AGENCY ? { opt: 1 } : {}), f: daysCell, val: (p) => p.daysLeft ?? -1, csv: (p) => p.daysLeft ?? '' },
     { k: 'sold', label: AGENCY ? 'Net sales' : 'Sold', r: 1, tip: `${AGENCY ? 'Net sales (as Shopify: after discounts and returns, without tax and shipping)' : '₹ sold'} ${inPeriod()}. ${soldTip()}`, f: (p) => money(p.sold) },
     { k: 'lost', label: AGENCY ? 'Missed sales' : 'Sales lost', r: 1, tip: state.report.rule ? `Full days ${inPeriod()}. Open the product for the sum` : `Money missed while it was out of stock ${inPeriod()}. Red = in the headline. Grey = not: “est.” few sales behind the rate; “not restocked” after day ${nrDays()} with nothing ordered; “refill gaps” website allocations`, f: lostCell, val: lostSort, csv: (p) => p.lost },
-    ...(AGENCY ? [{ k: 'could', label: 'Net sales if in stock', r: 1, tip: `Net sales + missed sales ${inPeriod()}: what it would have sold had it never run out`, f: (p) => money((p.sold || 0) + (p.lostCounted ?? p.lost ?? 0)), val: (p) => (p.sold || 0) + (p.lostCounted ?? p.lost ?? 0), csv: (p) => Math.round((p.sold || 0) + (p.lostCounted ?? p.lost ?? 0)) }] : []),   // 4.6.0
+    ...(AGENCY ? [{ k: 'could', label: 'Net sales if in stock', r: 1, opt: 1, tip: `Net sales + missed sales ${inPeriod()}: what it would have sold had it never run out`, f: (p) => money((p.sold || 0) + (p.lostCounted ?? p.lost ?? 0)), val: (p) => (p.sold || 0) + (p.lostCounted ?? p.lost ?? 0), csv: (p) => Math.round((p.sold || 0) + (p.lostCounted ?? p.lost ?? 0)) }] : []),   // 4.6.0
     { k: 'lostCounted', label: 'Sales lost in headline', hide: 1 },
     { k: 'orderQty', label: 'Order', r: 1, tip: 'Units to order (only when an order is due)', f: (p) => (p.orderQty ? `<b>${inr.format(p.orderQty)}</b>` : '–') },
     { k: 'type', label: 'Category', opt: 1, f: (p) => `<span class="muted cat" title="${esc(p.type)}">${esc(p.type || '–')}</span>` },
-    { k: 'trendPct', label: 'Trend', pr: 'w', tip: trendTip(), f: trendCell, val: (p) => (p.trendPct ?? (p.trendNew ? 999 : -999)), csv: (p) => p.trendPct ?? '' },
+    { k: 'trendPct', label: 'Trend', pr: 'w', opt: 1, tip: trendTip(), f: trendCell, val: (p) => (p.trendPct ?? (p.trendNew ? 999 : -999)), csv: (p) => p.trendPct ?? '' },
     { k: 'perDay', label: 'Sells', r: 1, opt: 1, tip: 'How fast it sells while in stock (exact rate per in-stock day used in the maths)', f: (p) => `<span title="${n1(p.perDay)} per in-stock day">${rate(p.perDay)}</span>` },
     ...(state.report.totals.unitsOrdered ? [{ k: 'returnPct', label: 'Cancel/refund %', r: 1, opt: 1, tip: RETURNS_TIP, f: returnsCell, val: (p) => p.returnPct ?? -1, csv: (p) => p.returnPct ?? '' }] : []),   // SW-064: only when lines carry units ordered
     { k: 'unitsSold', label: 'Units sold', r: 1, opt: 1, f: (p) => inr.format(p.unitsSold || 0) },
@@ -793,19 +796,19 @@
     if (f === 'pause' && !AGENCY) cols = cols.map((c) => (c.k === 'orderQty' ? { k: 'backIn', label: 'Back in stock', nw: 1, tip: 'The marked order’s date, or the earliest an order placed today could land', f: (p) => `<span class="muted">${esc(p.backIn || '–')}</span>` } : c));
     if (f === 'push') cols = cols.map((c) => (c.k === 'orderQty' ? { ...PRODUCT_COLS().find((x) => x.k === 'excessValue'), opt: 0 } : c)).filter((c, i, a) => c.k !== 'excessValue' || a.findIndex((x) => x.k === 'excessValue') === i);
     if (f === 'slow') cols = cols.filter((c) => !['status', 'orderQty', 'daysLeft'].includes(c.k)).concat([{ k: 'decide', label: 'Decide', f: decideCell, val: (p) => decideOf().get(p.id)?.value || 0 }, ...(viewOnly() ? [] : [{ k: 'act', label: '', f: decideBtns }])]);
-    const moreOn = productMore(f).some(([k]) => k === f);
+    const moreOn = [...(PH() ? productTabs(f).slice(2) : []), ...productMore(f)].some(([k]) => k === f);
     /* final r2 M5: phone cards sorted by ₹ lost (every tab but Pause / Push / Slow) put ₹ lost top-right, status in the facts */
     const so = state.sort.products, lossSort = !['pause', 'push', 'slow'].includes(f) && (!so || so.k === 'lost');
     return `
-      <section class="headline"><h1>${f === 'out' ? `${inr.format(rows.length)} ${bestOnly() ? 'best sellers' : 'products'} out now` : f === 'pause' ? `Pause ${AGENCY ? 'ads' : 'promotion'} on ${inr.format(rows.length)} products` : f === 'push' ? `${inr.format(rows.length)} overstocked products` : bestOnly() ? 'Best sellers' : 'All products'}</h1>${scopeLine()}${BUCKET[f] ? `${bucketLine(f, rows)}<p>${inr.format(rows.length)} shown · <span class="nw">${money(tot.sold)} sold</span> · ${inr.format(tot.stock)} pcs in stock</p>` : `<p class="m-hide">${inr.format(rows.length)} shown · <span class="nw">${money(tot.sold)} ${AGENCY ? 'net sales' : 'sold'}</span> · ${missedPart(tot.lost)} · ${inr.format(tot.stock)} pcs in stock</p>${lostSub(tot, 'products')}`}
+      <section class="headline"><h1>${f === 'out' ? `${inr.format(rows.length)} ${bestOnly() ? 'best sellers' : 'products'} out now` : f === 'pause' ? `Pause ${AGENCY ? 'ads' : 'promotion'} on ${inr.format(rows.length)} products` : f === 'push' ? `${inr.format(rows.length)} overstocked products` : bestOnly() ? 'Best sellers' : 'All products'}</h1><div class="phs">${scopeLine()}</div>${BUCKET[f] ? `${bucketLine(f, rows)}<p>${inr.format(rows.length)} shown · <span class="nw">${money(tot.sold)} sold</span> · ${inr.format(tot.stock)} pcs in stock</p>` : `<p class="m-hide">${inr.format(rows.length)} shown · <span class="nw">${tm1(tot.sold)} ${AGENCY ? 'net sales' : 'sold'}</span> · ${missedPart(tot.lost)} · ${inr.format(tot.stock)} pcs in stock</p>${lostSub(tot, 'products')}`}
         <span class="hfind">${viewSelect()}<input class="search" id="q-products" placeholder="Search or paste a list…" title="Search name, SKU or category, or paste a list of SKUs / names / variant IDs" value="${esc(state.q.products)}">${window.SW_LISTS ? SW_LISTS.pick(state.q.products, { canEdit: !viewOnly(), rerender: () => { if (state.view === 'products') render(); } }) : ''}</span></section>
-      <div class="toolbar"><div class="chips">${groupChip()}${productTabs(f).map(([k, l]) => `<button class="chip ${f === k ? 'on' : ''}" data-filter-products="${k}"${MKT_TIP[k] ? ` title="${esc(MKT_TIP[k])}"` : ''}>${l}<span class="c">${countIn(inType, k)}</span></button>`).join('')}
-        <select class="chip sel ${moreOn ? 'on' : ''}" id="f-more" aria-label="More filters"><option value="">More…</option>${productMore(f).map(([k, l]) => `<option value="${k}" ${f === k ? 'selected' : ''}>${l} (${countIn(inType, k)})</option>`).join('')}</select></div>
+      <div class="toolbar"><div class="chips">${groupChip()}${(PH() ? productTabs(f).slice(0, 2) : productTabs(f)).map(([k, l]) => `<button class="chip ${f === k ? 'on' : ''}" data-filter-products="${k}"${MKT_TIP[k] ? ` title="${esc(MKT_TIP[k])}"` : ''}>${l}<span class="c">${countIn(inType, k)}</span></button>`).join('')}
+        <select class="chip sel ${moreOn ? 'on' : ''}" id="f-more" aria-label="More filters"><option value="">More…</option>${[...(PH() ? productTabs(f).slice(2) : []), ...productMore(f)].map(([k, l]) => `<option value="${k}" ${f === k ? 'selected' : ''}>${l} (${countIn(inType, k)})</option>`).join('')}</select></div>
         ${mktBar(rows, f)}${colPicker('products', cols)}${dlMenu('products', null, (f === 'pause' || f === 'push') && rows.length ? `<button class="linkbtn" id="csv-mkt">Download this list (CSV)</button>` : '')}</div>
       ${window.SW_LISTS ? SW_LISTS.bar(state.q.products, r.products) : ''}
       ${table('products', cols.filter((c) => showCol('products', c)), rows, bestOnly() ? 'No best seller matches. Switch to All products to search everything.' : 'No products match.', (p) => `
-        <header><h3>${nameCell(p)}</h3>${mspark(p)}${f === 'pause' && !AGENCY ? `<span class="st g-week bk">${esc(p.backIn || '–')}</span>` : lossSort ? `<div class="mq"><b class="${p.lostCounted ? 'lostv' : 'muted'}">${p.lostCounted ? money(p.lostCounted) : '–'}</b><small>${AGENCY ? 'missed' : 'sales lost'}</small>${lostMark(p)}</div>` : status(p)}</header>
-        <div class="mfacts">${lossSort ? status(p) : ''}<span class="${p.stock != null && p.stock <= 0 ? 'bad' : ''}"><b>${p.stock == null ? '–' : pcs(p)}</b> in stock</span>${p.stock != null && p.stock <= 0 ? '' : `<span><b>${p.daysLeft == null ? '–' : n1(p.daysLeft)}</b> days left</span>`}<span><b>${money(p.sold)}</b> sold</span>${p.lost && !lossSort ? `${p.lostCounted ? `<span class="lostv">${money(p.lostCounted)} lost</span>` : ''}${lostMark(p)}` : ''}${!AGENCY && p.orderQty ? `<span>order <b>${inr.format(p.orderQty)}</b></span>` : ''}${p.returnPct >= HIGH_RETURN ? `<span class="amberv">${n1(p.returnPct)}% cancelled/refunded</span>` : ''}</div>${f === 'slow' ? `<div class="mfacts">${decideCell(p)}${decideBtns(p)}</div>` : ''}`)}
+        <header><h3>${nameCell(p)}</h3>${f === 'pause' && !AGENCY ? `<span class="st g-week bk">${esc(p.backIn || '–')}</span>` : lossSort ? `<div class="mq">${p.lostCounted ? `<b class="lostv">${money(p.lostCounted)}</b><small>${AGENCY ? 'missed' : 'sales lost'}</small>` : ''}${lostMark(p)}</div>` : status(p)}</header>
+        <div class="mfacts">${lossSort ? status(p) : ''}${p.stock != null && p.stock > 0 ? `<span><b>${pcs(p)}</b>${p.daysLeft != null ? ` · ${dl(p.daysLeft)} days left` : ' pcs'}</span>` : ''}${p.returnPct >= HIGH_RETURN ? `<span>${n1(p.returnPct)}% cancelled/refunded</span>` : ''}</div>`)}
       ${f === 'slow' ? decidedNote() : ''}`;
   }
   /* SW-032: decided items are hidden until their sales change by more than half; listed here so a decision can be undone */
@@ -847,7 +850,7 @@
     { k: 'needOrder', label: 'Need order', r: 1, tip: 'Products to order today, of all in the group', f: (g) => (g.needOrder ? `<b>${inr.format(g.needOrder)}</b><span class="muted"> of ${inr.format(g.n)}</span>` : `<span class="muted">0 of ${inr.format(g.n)}</span>`) },
     { k: 'sold', label: AGENCY ? 'Net sales' : 'Sold', r: 1, tip: `₹ sold ${inPeriod()}`, f: (g) => money(g.sold) },
     { k: 'lost', label: AGENCY ? 'Missed sales' : 'Sales lost', r: 1, tip: `${AGENCY ? 'Missed sales while out of stock' : 'Sales lost to stock-outs'} ${inPeriod()}`, f: (g) => (g.lost ? `<span class="lostv">${money(g.lost)}</span>` : '–') },
-    ...(AGENCY ? [{ k: 'could', label: 'Net sales if in stock', r: 1, tip: `Net sales + missed sales ${inPeriod()}`, f: (g) => money((g.sold || 0) + (g.lost || 0)), val: (g) => (g.sold || 0) + (g.lost || 0) }] : []),   // 4.6.2
+    ...(AGENCY ? [{ k: 'could', label: 'Net sales if in stock', r: 1, opt: 1, tip: `Net sales + missed sales ${inPeriod()}`, f: (g) => money((g.sold || 0) + (g.lost || 0)), val: (g) => (g.sold || 0) + (g.lost || 0) }] : []),   // 4.6.2
     ...(hasCost ? [{ k: 'lostProfit', label: 'Profit lost', r: 1, tip: 'Units lost × (price paid − unit cost)', val: (g) => g.lostProfit ?? -1, f: (g) => (g.lostProfit ? `<span class="lostv">${money(g.lostProfit)}</span>` : '–') }] : []),
     { k: 'orderValue', label: 'Order ₹', r: 1, tip: `To order today for this group, ${atCost()}`, f: (g) => (g.orderValue ? `<b>${money(g.orderValue)}</b>` : '–') },
     { k: 'excessValue', label: 'Overstock ₹', r: 1, tip: `Stock beyond need, overstocked products only, ${atCost()}`, f: (g) => (g.excessValue ? `<span class="plumv">${money(g.excessValue)}</span>` : '–') },
@@ -1019,15 +1022,16 @@
   document.addEventListener('focusin', (e) => { const t = e.target.closest && e.target.closest('tr[data-id], .mcard[data-id], [data-product]'); if (t && !t.closest('.groups')) prefetch(t.dataset.id || t.dataset.product); });
   const rowOf = (id) => (state.report && state.report.products.find((x) => String(x.id) === String(id))) || null;
   const nowHtmlOf = (p, prof) => (!p ? '' : p.stock != null && p.stock <= 0 ? `<span class="st g-today">Out${prof && prof.ok && prof.outs.open && prof.outs.since ? ` since ${esc(dateShort(Date.parse(prof.outs.since + 'T12:00:00Z') - off()))}` : p.outSince ? ` since ${esc(dateShort(p.outSince))}` : ''}</span>` : p.stock != null ? `<span class="st ok">In stock · ${inr.format(p.stock)}</span>` : '');
+  const extraSt = (p) => (p && (p.status === 'Inactive' || p.allocation || p.mkt === 'pause') && !(p.stock != null && p.stock <= 0) ? status(p) : '');   // 4.13.0: one status pill (Out since … says Out)
   const HOUR_FOLD = 'sw-hourfold';   // 'closed' when the reader closed "Last N days, to the hour" (this browser)
-  const hourFoldOpen = () => { try { return localStorage.getItem(HOUR_FOLD) !== 'closed'; } catch { return true; } };
+  const hourFoldOpen = () => { try { return localStorage.getItem(HOUR_FOLD) === 'open'; } catch { return false; } };   // 4.13.0: closed unless the reader opened it before
   async function openProduct(id) {
     const dr = $('#drawer'), body = $('#drawer-body');
     if (dr.hidden) { try { history.pushState({ drawer: 1 }, ''); } catch { /* sandboxed */ } }   // Back closes the drawer
     const row = rowOf(id);
     body.dataset.id = id;
     body.innerHTML = row && window.SW_PROFILE
-      ? `${manyStores() ? `<p class="dstore">${esc(SW_STORES.name())}</p>` : ''}${SW_PROFILE.top(row, null, nowHtmlOf(row, null) + status(row))}${SW_PROFILE.skeleton()}`
+      ? `${manyStores() ? `<p class="dstore">${esc(SW_STORES.name())}</p>` : ''}${SW_PROFILE.top(row, null, nowHtmlOf(row, null) + extraSt(row))}${SW_PROFILE.skeleton()}`
       : '<p class="muted">Loading…</p>';
     dr.hidden = false; const card = dr.querySelector('.drawer-card'); if (card) card.scrollTop = 0;   // 1.4.6: always from the top
     try {
@@ -1037,14 +1041,14 @@
       const prof = d.profile;
       /* 1.4.1: the drawer is the product's 12-month profile (public/profile.js, LOGIC §24); 30-day hour detail in one fold */
       body.innerHTML = `
-        ${manyStores() ? `<p class="dstore">${esc(SW_STORES.name())}</p>` : ''}${p ? (window.SW_PROFILE ? SW_PROFILE.top(p, prof, nowHtmlOf(p, prof) + status(p)) : SW_PROD.hero(p, `<div class="toolbar">${status(p) + bestTag(p)}</div>`)) : `<h2 id="drawer-title">${esc(id)}</h2>`}
+        ${manyStores() ? `<p class="dstore">${esc(SW_STORES.name())}</p>` : ''}${p ? (window.SW_PROFILE ? SW_PROFILE.top(p, prof, nowHtmlOf(p, prof) + extraSt(p)) : SW_PROD.hero(p, `<div class="toolbar">${status(p) + bestTag(p)}</div>`)) : `<h2 id="drawer-title">${esc(id)}</h2>`}
         ${window.SW_PROFILE ? SW_PROFILE.body(prof, p, !AGENCY && p && (viewOnly() ? p.onOrder : p.orderQty > 0 || p.onOrder) ? orderForm(p) : '') : ''}
         <details class="panel fold" id="hour-fold" ${hourFoldOpen() ? 'open' : ''}><summary><b>Last ${state.report.days || 30} days, to the hour</b> <span class="muted">${esc(periodDates(state.report))}</span></summary>
         ${p?.why ? `<p class="dwhy">${whyCell(p)}</p>` : ''}
         ${state.report.rule && !(prof && prof.rough) ? `<p class="small">Missed sales in these days, up to ${esc(dayLabel(state.report.moneyThrough))}: <b class="lostv">${p?.lost ? money(p.lost) : '–'}</b>. The sum is under Why this number.</p>` : ''}<p class="small"${state.report.rule ? ' hidden' : ''}>Money missed in these days: <b class="lostv">${money(p?.lostCounted ?? p?.lost)}</b>${p && p.lostCounted != null && p.lost > p.lostCounted + 1 ? ` +${money(p.lost - p.lostCounted)} not counted` : ''}${p && p.lost ? ` · how sure: ${esc((CONF_LABEL[p.confidence] || '–').toLowerCase())}${weeksText(p) ? ` (${esc(weeksText(p))})` : ''}` : ''}. ${p && p.lossPace != null ? `Valued at ${esc(rate(p.lossPace))} (its usual pace for this month, as in the 12 months above). ` : ''}Sells ${esc(rate(p?.perDay))} on days in stock lately (last 28 days: sets the order).</p>${p && p.lost ? lostSplitLine(p) : ''}
         <div><h3 class="small">Every stock-out</h3>${window.SW_PROFILE && SW_PROFILE.blind(prof) && !d.stockouts.length ? `<p class="muted small" id="hour-cant">${SW_PROFILE.CANT[0].toUpperCase()}${SW_PROFILE.CANT.slice(1)}.</p>` : d.stockouts.length ? `<div>${d.stockouts.map((s) => `<div class="ep"><span>${dt(s.start)} → ${s.open ? '<span class="st open">still out</span>' : dt(s.end)}</span><span class="muted">${dur(s.hours)}</span>${state.report.rule ? '' : `<b style="color:#E0506E">${money(s.lost)}</b>`}${s.topUp != null ? `<span>refilled ${s.topUp} pcs</span>` : ''}${s.small ? '<span class="st small">Small top-up</span>' : ''}${s.repeat ? '<span class="st again">Out again</span>' : ''}</div>`).join('')}</div>` : '<p class="muted">None in these days.</p>'}</div></details>
         ${window.SW_PROFILE && SW_PROFILE.why ? SW_PROFILE.why(prof, p) : ''}`;
-      $('#hour-fold')?.addEventListener('toggle', (e) => { try { if (e.target.open) localStorage.removeItem(HOUR_FOLD); else localStorage.setItem(HOUR_FOLD, 'closed'); } catch { /* private window */ } });
+      $('#hour-fold')?.addEventListener('toggle', (e) => { try { localStorage.setItem(HOUR_FOLD, e.target.open ? 'open' : 'closed'); } catch { /* private window */ } });
       if (window.SW_PROFILE) SW_PROFILE.charts(body, prof);
       $('#drawer-close').focus();
     } catch (e) { body.innerHTML = `<p>Couldn’t load this product: ${esc(e.message)}</p>`; }
@@ -1148,7 +1152,7 @@
       const still = over();
       b.classList.toggle('scrollx', still);
       const prev = b.previousElementSibling && b.previousElementSibling.classList.contains('sx-hint') ? b.previousElementSibling : null;
-      const text = still ? 'More columns than fit: scroll the table sideways →' : aside.length ? `Not shown at this width: ${aside.join(', ')} (wider screen, or untick others in Columns)` : '';
+      const text = still ? 'More columns than fit: scroll the table sideways →' : '';   // 4.13.0: no note for columns set aside (Columns lists them)
       if (!text) { if (prev) prev.remove(); return; }
       if (prev) prev.textContent = text; else b.insertAdjacentHTML('beforebegin', `<div class="sx-hint">${esc(text)}</div>`);
     });

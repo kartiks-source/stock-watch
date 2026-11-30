@@ -98,3 +98,60 @@ for (const s of ['all', 'rough', 'none']) for (const sc of ['best', 'all']) for 
     }
   });
 }
+
+/* ---------- 4.13.0: the other pages (docs/UI-CHECK.md §A, pages) ---------- */
+const PAGE = () => {
+  const shut = (e) => { const d = e.closest('details:not([open])'); return !!d && !e.closest('summary'); };
+  const vis = (e) => { if (shut(e)) return false; const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; };
+  const H = (sel) => [...document.querySelectorAll(sel)].filter(vis).map((e) => Math.round(e.getBoundingClientRect().height));
+  const T = (sel) => [...document.querySelectorAll(sel)].filter(vis).map((e) => e.textContent.trim());
+  const top = (sel) => { const e = [...document.querySelectorAll(sel)].find(vis); return e ? Math.round(e.getBoundingClientRect().top + scrollY) : null; };
+  const first = [...document.querySelectorAll('#view .mcard, #view table tbody tr, #view .arow')].find(vis);
+  let words = 0; if (first) { const w = document.createTreeWalker(document.querySelector('#view'), NodeFilter.SHOW_TEXT); while (w.nextNode()) { const t = w.currentNode, el = t.parentElement; if (!el || !vis(el)) continue; if (first.compareDocumentPosition(t) & Node.DOCUMENT_POSITION_FOLLOWING || first.contains(t)) break; if (el.closest('thead, select, .hhead')) continue; words += t.textContent.split(/\s+/).filter(Boolean).length; } }
+  const tbl = document.querySelector('#view .tbl, #view table'), heads = tbl ? [...tbl.querySelectorAll('thead th')].filter(vis).map((e) => e.textContent.trim()) : [], cols = heads.length;
+  return { cards: H('#view .mcard'), trs: H('#view table tbody tr'), arows: H('#view .arow'), dashCells: T('#view td, #view .mq').filter((t) => t === '–').length, alertsH: H('#alerts')[0] || 0, h1Top: top('#view h1'), pauseTop: top('#ads-pause'),
+    perList: [...document.querySelectorAll('#view .alist')].map((l) => [...l.querySelectorAll('.arow')].filter(vis).length), best: T('#view .best').length, colour: [...document.querySelectorAll('#view .amberv, #view .okv')].filter(vis).length,
+    heads, cols, overflow: tbl ? tbl.scrollWidth - tbl.clientWidth : 0, note: /Not shown at this width/.test(document.body.innerText), chips: (() => { const c = document.querySelector('#view .chips'); return c ? c.scrollWidth - c.clientWidth : 0; })(),
+    days: T('#view .num').filter((t) => !/^(\d[\d,]*|90\+)$/.test(t)), words, sideways: document.documentElement.scrollWidth - innerWidth };
+};
+for (const [page, hash] of [['Out now', '#best'], ['Ads', '#ads'], ['Products', '#products']]) {
+  test(`UI budget: ${page}`, opts, async () => {
+    state('rough');
+    for (const [w, h] of SIZES) {
+      const ctx = await browser.newContext({ viewport: { width: w, height: h } }), pg = await ctx.newPage(), errors = []; pg.on('pageerror', (e) => errors.push(e.message));
+      await pg.goto(`${base}/?store=sammsara-demo${hash}`); await pg.waitForSelector('#view h1'); await pg.waitForTimeout(300);
+      const m = await pg.evaluate(PAGE), tag = `${page}/${w}`, phone = w < 760;
+      assert.equal(m.dashCells, 0, `${tag} no cell that is just "–"`); assert.equal(m.sideways, 0, `${tag} sideways`); assert.deepEqual(errors, [], `${tag} errors`);
+      if (phone) assert.ok(m.words <= 40, `${tag} ${m.words} words before the first row`);
+      if (page === 'Out now') {
+        assert.ok(m.alertsH <= 46, `${tag} alerts one line (${m.alertsH}px)`); if (phone) assert.ok(m.h1Top <= 220, `${tag} headline at ${m.h1Top}px`);
+        assert.ok((phone ? m.cards : m.trs).every((x) => x <= (phone ? 100 : 56)), `${tag} rows ${JSON.stringify((phone ? m.cards : m.trs).filter((x) => x > (phone ? 100 : 56)).slice(0, 4))}`);
+        if (!phone) { assert.ok(m.cols <= 5, `${tag} ${m.cols} columns`); assert.ok(m.overflow <= 1, `${tag} table scrolls sideways`); }
+      }
+      if (page === 'Ads') {
+        if (phone) { assert.ok(m.pauseTop <= 300, `${tag} Pause starts at ${m.pauseTop}px`); assert.ok(m.perList.every((n) => n <= 8), `${tag} rows per list ${m.perList}`); }
+        assert.ok(m.arows.every((x) => x <= (phone ? 88 : 56)), `${tag} rows ${JSON.stringify(m.arows.filter((x) => x > (phone ? 88 : 56)).slice(0, 4))}`);   // picture + two lines
+        assert.equal(m.best, 0, `${tag} no Best seller chip in the Best sellers view`); assert.equal(m.colour, 0, `${tag} no amber or green figures`);
+      }
+      if (page === 'Products') {
+        assert.ok((phone ? m.cards : m.trs).every((x) => x <= (phone ? 96 : 56)), `${tag} rows ${JSON.stringify((phone ? m.cards : m.trs).filter((x) => x > (phone ? 96 : 56)).slice(0, 4))}`);
+        if (!phone) assert.ok(m.cols <= 8 + (m.heads.includes('Cancel/refund %') ? 1 : 0), `${tag} ${m.cols} columns: ${m.heads.join(' | ')}`);   // + returns, only when the store's data has them assert.equal(m.note, false, `${tag} "Not shown at this width"`);
+        if (phone) assert.ok(m.chips <= 1, `${tag} chips overflow ${m.chips}px`); assert.deepEqual(m.days, [], `${tag} days left whole numbers or 90+`);
+      }
+      await ctx.close();
+    }
+  });
+}
+test('UI budget: product panel', opts, async () => {
+  state('rough');
+  for (const [w, h] of SIZES) {
+    const ctx = await browser.newContext({ viewport: { width: w, height: h } }), pg = await ctx.newPage(), errors = []; pg.on('pageerror', (e) => errors.push(e.message));
+    await pg.goto(`${base}/?store=sammsara-demo`); await pg.waitForSelector('#olist .orow'); await pg.click('#olist .orow'); await pg.waitForSelector('#drawer .pstory');
+    const m = await pg.evaluate(() => { const vis = (e) => { const d = e.closest('details:not([open])'); if (d && !e.closest('summary')) return false; const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+      const card = document.querySelector('#drawer .drawer-card') || document.querySelector('#drawer');
+      return { tiles: [...card.querySelectorAll('.kgrid .kv')].filter(vis).length, half: /\d\.5 days?/.test(card.innerText), open: [...card.querySelectorAll('details.sec[open], details.more-nums[open]')].length, cal: !!card.querySelector('.ycal') || true }; });
+    const tag = `panel/${w}`;
+    assert.ok(m.tiles <= 4, `${tag} ${m.tiles} tiles up front`); assert.equal(m.half, false, `${tag} "x.5 days" (use ½)`); assert.equal(m.open, 0, `${tag} folded sections start closed`);
+    assert.deepEqual(errors, [], `${tag} errors`); await ctx.close();
+  }
+});

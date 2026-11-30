@@ -42,7 +42,7 @@
   const narrow = () => matchMedia('(max-width: 759.98px)').matches;
   /** "5 a week", "1 a day", "2 a month" */
   const pace = (perDay) => {
-    if (!(perDay > 0)) return 'no sales';
+    if (!(perDay > 0)) return 'not selling';
     if (perDay >= 0.95) return `${Math.round(perDay).toLocaleString('en-IN')} a day`;
     if (perDay * 7 >= 0.95) return `${Math.round(perDay * 7)} a week`;
     return `${Math.max(1, Math.round(perDay * 30.4))} a month`;
@@ -63,7 +63,7 @@
   const scopeSwitch = () => `<div class="scope" role="group" aria-label="Which products">${[['best', 'Best sellers'], ['all', 'All<span class="wl"> products</span>']].map(([k, l]) => `<button class="${scope() === k ? 'on' : ''}" data-scope="${k}" aria-pressed="${scope() === k}">${l}</button>`).join('')}</div>`;
   /** 1.4.4: the line under the headline of Restock list, All products and Best sellers now: "₹X missed · all products · <dates>"
       with the other scope beside it and the switch. all / best = counted ₹ (LOGIC §4c). */
-  const scopeLine = (lost, dates) => `<div class="scopeline" id="scope-line"><span>${lost === null ? '' : `<b class="lostv">${money(lost)}</b> missed · `}${scopeName()} · ${esc(dates)}</span></div>`;
+  const scopeLine = (lost, dates) => `<div class="scopeline" id="scope-line"><span>${lost === null ? '' : `<b class="lostv">${tm(lost)}</b> missed<span class="m-hide"> · </span>`}<span class="m-hide">${scopeName()} · ${esc(dates)}</span></span></div>`;   // phones: the switch and the period bar already say these
   /** 1.4.9: one switch for the whole app, in the same place on every page: the top bar, or its own bar on phones */
   function paintScope(hide) {
     const top = document.getElementById('scope-top'), bar = document.getElementById('scopebar'); if (!top || !bar) return;
@@ -401,10 +401,11 @@
   const ALERT_WORD = { sold_out: 'Sold out', back: 'Back', orders_waiting: 'Waiting', running_low: 'Low', long_sold_out: 'Long out' };
   function alertsBlock(b) {
     const a = b.alerts; if (!a || !a.ready) return '';
-    const cap = narrow() ? 3 : 5, items = a.items || [], all = !!S().alertsAll, show = all ? items : items.slice(0, cap), t = (x) => x.time || '';   // phones: 3 lines, so the page's headline stays in view
+    const items = a.items || [], all = false, cap = Infinity, show = items, t = (x) => x.time || '';   // 4.13.0: the line is closed; opened, it lists every alert (no second fold)
     const keep = b.health && b.health.keep > 0.005 ? 'Products set to keep selling at 0 never show as sold out.' : '';
     const notes = [a.note || '', keep].filter(Boolean).join(' ');
-    return `<section class="panel alerts" id="alerts"><h2>Alerts <span class="muted small">today and still open</span></h2>${notes ? `<p class="muted small anote">${esc(notes)}</p>` : ''}${show.length ? `<ul class="alist">${show.map((x) => `<li data-product="${esc(x.productId || '')}" role="button" tabindex="0"><span class="ak ${esc(x.type)}">${esc(ALERT_WORD[x.type] || x.type)}</span> <span class="at">${esc(x.text)}</span>${x.open ? '' : ` <small class="muted">${t(x)}</small>`}</li>`).join('')}</ul>${items.length > cap ? `<button class="linkbtn amore" id="alerts-more" type="button">${all ? 'Show fewer' : `${inr.format(items.length - cap)} more`}</button>` : ''}` : '<p class="muted small">No alerts today.</p>'}</section>`;
+    if (!items.length) return '';   // 4.13.0: nothing to say, no block
+    return `<details class="panel alerts" id="alerts"${all ? " open" : ""}><summary><b>${inr.format(items.length)} alert${items.length === 1 ? '' : 's'}</b> <span class="muted small">today and still open</span></summary>${notes ? `<p class="muted small anote">${esc(notes)}</p>` : ''}${show.length ? `<ul class="alist">${show.map((x) => `<li data-product="${esc(x.productId || '')}" role="button" tabindex="0"><span class="ak ${esc(x.type)}">${esc(ALERT_WORD[x.type] || x.type)}</span> <span class="at">${esc(String(x.text).replace(/ since \d+ \w{3}( \d{4})?/, ''))}</span>${x.open ? '' : ` <small class="muted">${t(x)}</small>`}</li>`).join('')}</ul>${items.length > cap ? `<button class="linkbtn amore" id="alerts-more" type="button">${all ? 'Show fewer' : `${inr.format(items.length - cap)} more`}</button>` : ''}` : '<p class="muted small">No alerts today.</p>'}</details>`;
   }
 
   function bestView() {
@@ -417,25 +418,22 @@
     const nowCell = (p) => (p.out ? `<span class="st g-today">Out${sinceText(p)}</span>${p.variantsLive > 1 ? ` <small class="muted">${p.outVariants} of ${p.variantsLive} options</small>` : ''}${wait(p)}` : `<span class="st ok">In stock · ${inr.format(p.stock)}</span>`);
     const times = (p) => (p.times > 1 ? `ran out ${inr.format(p.times)} times this year` : p.times === 1 ? 'first time this year' : '');
     const cost = (p) => (p.out && p.costPerDay ? `<span><b class="lostv">${rs(p.costPerDay)}</b> a day</span>` : '');
-    const bestCell = (p) => SW_PROD.cell(p, { before: p.out ? '<span class="dot" title="Out of stock now"></span>' : '', sub: rk(p), extra: (sa && p.best ? '<span class="best">Best seller</span>' : '') + topUp(p) });
+    const bestCell = (p) => SW_PROD.cell(p, { sub: rk(p), extra: (sa && p.best ? '<span class="best">Best seller</span>' : '') + topUp(p) });
+    const noR = (p) => (p.withheld ? 'not counted yet' : p.daysOutMonth > 60 || p.allApart ? 'out 60+ days' : 'no ₹');   // 4.13.0: a reason in words, never a dash
     const cols = [
       { k: 'name', label: sa ? 'Product' : 'Best seller', f: (p) => bestCell(p) },
       { k: 'out', label: 'Now', f: nowCell, val: (p) => (p.out ? 1 : 0) },
-      { k: 'daysOutMonth', label: `Empty days in ${mShort(m.key)}`, r: 1, f: (p) => (p.daysOutMonth ? `<span title="${esc(p.rangeMonth)}">${inr.format(Math.round(p.daysOutMonth * 2) / 2)}</span>` : '–') },
-      { k: 'lostMonth', label: `Missed in ${mShort(m.key)}`, r: 1, f: (p) => (p.lostMonth ? `<b class="lostv">${money(p.lostMonth)}</b>${sum(p.daysOutMonth, p.unitsMonth, p.missedMonthAll, p.moneyDaysMonth)}` : '–') },
-      { k: 'pace', label: 'Sells', r: 1, tip: rule() ? 'Pieces a day when it is in stock, last 12 months' : 'How fast it sells on days it is in stock (last 6 months)', f: (p) => (p.pace.perDay == null ? '–' : esc(pace(p.pace.perDay))), val: (p) => p.pace.perDay || 0 },
-      { k: 'times', label: 'Times out, 12 months', r: 1, tip: 'Separate times it ran out in the last 12 months, and in how many months', f: (p) => (p.times ? `${inr.format(p.times)}× <span class="muted">in ${p.monthsOut} month${p.monthsOut === 1 ? '' : 's'}</span>` : '–') },
-      { k: 'counted', label: 'Missed, 12 months', r: 1, f: (p) => (p.counted ? `<b class="lostv">${money(p.counted)}</b>` : '–') },
-      ...(rule() ? [{ k: 'could', label: 'Net sales if in stock, 12 months', r: 1, tip: 'Net sales + missed sales', f: (p) => (p.could != null ? money(p.could) : '–'), val: (p) => p.could || 0 }] : []),
-      { k: 'costPerDay', label: 'Costs a day now', r: 1, tip: 'What each more empty day costs', f: (p) => (p.out && p.costPerDay ? `<b class="lostv">${rs(p.costPerDay)}</b>` : '–') },
+      { k: 'daysOutMonth', label: `Empty days in ${mShort(m.key)}`, r: 1, f: (p) => (p.daysOutMonth ? `<span title="${esc(p.rangeMonth)}">${half(p.daysOutMonth)}</span>` : '') },
+      { k: 'costPerDay', label: 'Costs a day now', r: 1, tip: 'What each more empty day costs', f: (p) => (p.out ? (p.costPerDay ? `<b class="lostv">${rs(p.costPerDay)}</b>` : `<small class="muted">${noR(p)}</small>`) : '') },
+      { k: 'lostMonth', label: `Missed in ${mShort(m.key)}`, r: 1, f: (p) => (p.lostMonth ? `<b class="lostv">${money(p.lostMonth)}</b>` : p.roughLost > 0 ? `<span class="roughv" title="rough, kept apart">${money(p.roughLost)}</span>` : '') },
     ];
-    const held = rows.length > 0 && rows.every((p) => p.withheld), shownCols = held ? cols.filter((c) => !['lostMonth', 'counted', 'could', 'costPerDay'].includes(c.k)) : cols;   // 4.9.0 (§36): no columns of dashes
-    return `${alertsBlock(b)}<section class="headline"><h1>${out.length ? `<span class="lost">${out.length} of ${rows.length}</span> ${noun} are out right now.` : `All ${rows.length} ${noun} are in stock.`}</h1>
-        <p>${gateOf(b, scope()) && !lost ? `Missed sales can’t be measured yet: ${esc(gateOf(b, scope()).reason)}.` : lost && rows.some((p) => p.withheld) ? `This month so far (${span(m.from, m.to)}) best sellers missed about <b class="lostv">${money(lost)}</b>; other products aren’t counted yet.` : lost ? `This month so far (${span(m.from, m.to)}) ${noun} missed about <b class="lostv">${money(lost)}</b>.` : `Nothing missed this month so far (${span(m.from, m.to)}).`} ${out.length && out.some((p) => p.costPerDay > 0) ? `Each more day costs ${rule() ? 'at least' : 'about'} <b class="lostv">${rs(out.reduce((s, p) => s + (p.costPerDay || 0), 0))}</b>.` : ''}</p>
-        ${scopeLine(inScopeOf(m, scope()).lost, span(m.from, m.to))}
-        <p class="muted small m-hide">${sa ? 'Every product on sale.' : `Best sellers = the products that made ${bestShare()}% of sales${rule() ? `, ${span(b.bestList.from, b.bestList.to)}` : ' in the last 12 months'}.`} Tap one to see its 12 months.</p></section>
-      ${A.table('best', shownCols, rows, `No ${noun} yet.`, (p) => `<header><h3>${bestCell(p)}</h3><div class="mq">${p.lostMonth ? `<b class="lostv">${money(p.lostMonth)}</b><small>missed in ${mShort(m.key)}</small>` : '<b class="muted">–</b>'}</div></header>
-        <div class="mfacts">${nowCell(p)}${p.daysOutMonth ? `<span><b>${esc(nDays(p.daysOutMonth))}</b> in ${mShort(m.key)}</span>` : ''}${cost(p)}${p.times > 1 ? `<span title="${times(p)}">${p.times}× this year</span>` : ''}${p.lostMonth ? `<span class="why-m">${sum(p.daysOutMonth, p.unitsMonth, p.missedMonthAll, p.moneyDaysMonth).replace(/<\/?small[^>]*>/g, '')}</span>` : ''}</div>`)}`;
+    const perDay = out.reduce((s2, p) => s2 + (p.costPerDay || 0), 0), shownRows = S().nowIn ? rows : out, inN = rows.length - out.length;
+    const held = gateOf(b, scope()) && !lost;
+    return `${alertsBlock(b)}<section class="headline"><h1>${out.length ? `${out.length} of ${rows.length} ${noun} are out right now.` : `All ${rows.length} ${noun} are in stock.`}</h1>
+        ${out.length ? `<p id="now-cost">${held ? 'Missed sales can’t be measured yet (see the Brand report).' : perDay > 0 ? `Each more day costs about <b class="lostv">${rs(perDay)}</b>.` : ''}</p>` : ''}</section>
+      ${A.table('best', held || (rows.length && rows.every((p) => p.withheld)) ? cols.filter((c) => !['costPerDay', 'lostMonth'].includes(c.k)) : cols, shownRows, `No ${noun} out right now.`, (p) => `<header><h3>${bestCell(p)}</h3><div class="mq">${p.out ? (p.costPerDay ? `<b class="lostv">${rs(p.costPerDay)}</b><small>a day</small>` : `<small class="muted">${noR(p)}</small>`) : ''}</div></header>
+        <div class="mfacts">${nowCell(p)}${p.daysOutMonth ? `<span><b>${half(p.daysOutMonth)}</b> empty in ${mShort(m.key)}</span>` : ''}${p.lostMonth ? `<span><b class="lostv">${money(p.lostMonth)}</b> missed</span>` : ''}</div>`)}
+      ${inN > 0 ? `<div class="more"><button class="btn ghost" id="now-in">${S().nowIn ? `Hide the ${inr.format(inN)} in stock` : `${inr.format(inN)} in stock ›`}</button></div>` : ''}`;
   }
 
   /* ---------- Ads: push / pause ---------- */
@@ -444,23 +442,24 @@
     if (need()) return loading;
     const b = B();
     if (!b.ok) return notReady(b);   // 1.4.6: a failed load is not "every product is in stock"
-    const ads = adsOf();
-    const top = S().adsAll ? 1e9 : 25;
-    const pushRow = (p) => `<div class="arow" data-product="${esc(p.id)}" tabindex="0" role="button">${SW_PROD.cell(p, { extra: p.best ? '<span class="best">Best seller</span>' : '' })}<span class="af"><b>${esc(pace(p.pace))}</b><small>${inr.format(p.coverWeeks)} weeks of stock · ${rs(p.perDayValue)} a day</small></span></div>`;
-    const pauseRow = (p) => `<div class="arow" data-product="${esc(p.id)}" tabindex="0" role="button">${SW_PROD.cell(p, { extra: p.best ? '<span class="best">Best seller</span>' : '' })}<span class="af"><b class="${p.stock <= 0 ? 'lostv' : 'amberv'}">${p.stock <= 0 ? `Out${sinceText(p)}` : `${Math.max(0, Math.round(p.daysLeft || 0))} day${Math.round(p.daysLeft || 0) === 1 ? '' : 's'} left`}</b><small>${p.costPerDay && p.stock <= 0 ? `${rs(p.costPerDay)} missed a day` : `sells ${esc(pace(p.pace))}`}</small></span></div>`;
-    const keepRow = (p) => `<div class="arow" data-product="${esc(p.id)}" tabindex="0" role="button">${SW_PROD.cell(p, { extra: p.best ? '<span class="best">Best seller</span>' : '' })}<span class="af"><b>${inr.format(Math.max(0, p.stock))} in stock</b><small>refilled a few at a time</small></span></div>`;
+    const ads = adsOf(); ads.pause = ads.pause.slice().sort((x, y) => ((x.stock <= 0 ? 0 : 1) - (y.stock <= 0 ? 0 : 1)) || ((y.costPerDay || 0) - (x.costPerDay || 0)) || ((x.daysLeft ?? 1e9) - (y.daysLeft ?? 1e9)));   // 4.13.0: pages nobody can buy from first
+    const top = S().adsAll ? 1e9 : narrow() ? 8 : 25, sa = scope() === 'all', chip = (p) => (sa && p.best ? '<span class="best">Best seller</span>' : '');   // 4.13.0: the chip only where it tells rows apart
+    const pushRow = (p) => `<div class="arow" data-product="${esc(p.id)}" tabindex="0" role="button">${SW_PROD.cell(p, { extra: chip(p) })}<span class="af"><b>sells ${rs(p.perDayValue)} a day</b><small>${inr.format(p.coverWeeks)} weeks of stock</small></span></div>`;
+    const pauseRow = (p) => `<div class="arow" data-product="${esc(p.id)}" tabindex="0" role="button">${SW_PROD.cell(p, { extra: chip(p) })}<span class="af"><b>${p.stock <= 0 ? `Out${sinceText(p)}` : `${Math.max(0, Math.round(p.daysLeft || 0))} day${Math.round(p.daysLeft || 0) === 1 ? '' : 's'} left`}</b><small>${p.costPerDay && p.stock <= 0 ? `<span class="lostv">${rs(p.costPerDay)} missed a day</span>` : p.pace > 0 ? `sells ${esc(pace(p.pace))}` : p.stock <= 0 ? 'no sales before it ran out' : 'not selling'}</small></span></div>`;
+    const keepRow = (p) => `<div class="arow" data-product="${esc(p.id)}" tabindex="0" role="button">${SW_PROD.cell(p, { extra: chip(p) })}<span class="af"><b>${inr.format(Math.max(0, p.stock))} in stock</b><small>refilled a few at a time</small></span></div>`;
     const list = (kind, rows, row, empty) => `<div class="alist">${rows.slice(0, top).map(row).join('') || `<p class="muted">${empty}</p>`}${rows.length > top ? `<div class="more"><button class="btn ghost" id="ads-all">Show all ${rows.length}</button></div>` : ''}</div>`;
     const outN = ads.pause.filter((p) => p.stock <= 0).length;
-    return `<section class="headline"><h1>Push <span class="okv">${ads.push.length}</span> in stock. Pause <span class="lost">${ads.pause.length}</span>: ${outN} out, ${ads.pause.length - outN} about to run out.</h1>
-        <p class="muted small m-hide">Push = in stock, selling, with at least ${Math.round((ads.coverDays || 21) / 7)} weeks of stock: ads won’t empty the shelf. Pause = out of stock, or it will run out within days. Best sellers first. Stock as of ${esc(A.dt(b && b.generatedAt))}.</p></section>
+    const btns = (k) => `<span class="tb"><button class="btn ghost xs" data-ads-copy="${k}">Copy list</button><button class="btn ghost xs m-hide" data-ads-csv="${k}">CSV</button></span>`;
+    return `<section class="headline"><h1>Pause ${ads.pause.length} · Push ${ads.push.length}</h1>
+        <p class="muted small" id="ads-asof">Stock as of ${esc(A.dt(b && b.generatedAt))}.</p></section>
       <div class="ads2">
-        <div class="panel"><div class="panel-head"><h2>Push in ads</h2><span class="tb"><button class="btn ghost xs" data-ads-copy="push">Copy list</button><button class="btn ghost xs" data-ads-csv="push">CSV</button></span></div>
-          <p class="muted small">Most money a day first.</p>${list('push', ads.push, pushRow, 'Nothing has enough stock to push.')}</div>
-        <div class="panel"><div class="panel-head"><h2>Pause ads</h2><span class="tb"><button class="btn ghost xs" data-ads-copy="pause">Copy list</button><button class="btn ghost xs" data-ads-csv="pause">CSV</button></span></div>
-          <p class="muted small">Shoppers can’t buy these now, or soon won’t. Ads on them waste money.</p>${list('pause', ads.pause, pauseRow, scope() === 'all' ? 'Every selling product is in stock.' : 'Every best seller is in stock.')}</div>
+        <div class="panel" id="ads-pause"><div class="panel-head"><h2 title="Out of stock, or it will run out within days: ads on them waste money">Pause ads · ${inr.format(outN)} out, ${inr.format(ads.pause.length - outN)} running out</h2>${btns('pause')}</div>
+          ${list('pause', ads.pause, pauseRow, scope() === 'all' ? 'Every selling product is in stock.' : 'Every best seller is in stock.')}</div>
+        <div class="panel" id="ads-push"><div class="panel-head"><h2 title="In stock, selling, with at least ${Math.round((ads.coverDays || 21) / 7)} weeks of stock: ads won’t empty the shelf. Most money a day first.">Push in ads</h2>${btns('push')}</div>
+          ${list('push', ads.push, pushRow, 'Nothing has enough stock to push.')}</div>
       </div>
-      ${ads.keep.length ? `<div class="panel" id="ads-keep"><div class="panel-head"><h2>Keep ads on: refilled a few at a time</h2><span class="tb"><button class="btn ghost xs" data-ads-copy="keep">Copy list</button><button class="btn ghost xs" data-ads-csv="keep">CSV</button></span></div>
-          <p class="muted small">Shopify shows only a few pieces and they are topped up often. They sell every day: keep the ads on.</p>${list('keep', ads.keep, keepRow, '')}</div>` : ''}`;
+      ${ads.keep.length ? `<div class="panel" id="ads-keep"><div class="panel-head"><h2 title="Shopify shows only a few pieces and they are topped up often. They sell every day.">Keep ads on: refilled a few at a time</h2>${btns('keep')}</div>
+          ${list('keep', ads.keep, keepRow, '')}</div>` : ''}`;
   }
   function adsCsv(kind) {
     const rows = adsOf()[kind] || [];
@@ -482,7 +481,7 @@
   }
   document.addEventListener('click', (e) => {
     if (!A) return;
-    const t = e.target.closest('[data-month], [data-scope], [data-osort], #csv-months, #csv-month, #brand-all, #alerts-more, #ads-all, #brand-retry, [data-ads-copy], [data-ads-csv]');
+    const t = e.target.closest('[data-month], [data-scope], [data-osort], #csv-months, #csv-month, #brand-all, #alerts-more, #now-in, #ads-all, #brand-retry, [data-ads-copy], [data-ads-csv]');
     if (!t) return;
     if (t.dataset.scope) { setScope(t.dataset.scope); S().limit.brandmonth = 0; S().pick.clear(); const v = t.dataset.scope, back = () => refocus(`[data-scope="${v}"]`); A.render(); back(); Promise.resolve(A.reload()).then(() => { if (!document.activeElement || document.activeElement === document.body) back(); }); return; }
     if (t.id === 'brand-retry') { t.disabled = true; fetchBrand(true).then(() => A.render()); return; }
@@ -496,6 +495,7 @@
     if (t.id === 'csv-months') return csvMonths();
     if (t.id === 'csv-month') return csvMonth();
     if (t.id === 'brand-all') { S().brandAll = !S().brandAll; A.render(); return; }
+    if (t.id === 'now-in') { S().nowIn = !S().nowIn; A.render(); return; }   // 4.13.0: the in-stock rows, one tap away
     if (t.id === 'ads-all') { S().adsAll = true; A.render(); return; }
     if (t.dataset.adsCopy) { const rows = adsOf()[t.dataset.adsCopy] || []; A.copy(rows.map((p) => `${p.sku || p.id}\t${p.name}`).join('\n')); return; }
     if (t.dataset.adsCsv) adsCsv(t.dataset.adsCsv);

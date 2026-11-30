@@ -98,9 +98,9 @@ test('Out now: no ₹ in any row; the reason in one line; "4 pieces waiting for 
     const pg = await page(w, h, '/?store=sammsara-demo#best', w < 760 ? '#view .mcard' : '#view table[data-table="best"] tbody tr');
     if (await pg.$('.scope button[data-scope="all"]')) { await pg.click('.scope button[data-scope="all"]'); await pg.waitForTimeout(200); }
     const v = await pg.innerText('#view');
-    assert.match(v, /Missed sales can’t be measured yet: Shopify keeps a reliable stock count for only 0% of best-seller sales \(we need 80%\), so we can’t count a ₹ for their empty days\./);
+    assert.match(v, /Missed sales can’t be measured yet \(see the Brand report\)\./);   // 4.13.0: Out now says it in one line; the reason is on the Brand report
     assert.ok(!/– missed/.test(v), 'no red "– missed"');
-    if (w >= 760) { const heads = await pg.$$eval('#view table[data-table="best"] thead th', (t) => t.map((x) => x.textContent)); assert.ok(!heads.some((h) => /Missed|Costs a day|if in stock/i.test(h)), `no columns of dashes: ${heads.join('|')}`); assert.ok(heads.includes('Sells'), 'the pace in pieces stays'); }
+    if (w >= 760) { const heads = await pg.$$eval('#view table[data-table="best"] thead th', (t) => t.map((x) => x.textContent)); assert.ok(!heads.some((h) => /Missed|Costs a day|if in stock/i.test(h)), `no columns of dashes: ${heads.join('|')}`); assert.ok(heads.includes('Empty days in ' + new Date().toLocaleString('en', { month: 'short' })) || heads.some((x) => /^Empty days/.test(x)), 'the empty days stay (4.13.0: the pace is in the product panel)'); }
     assert.equal((v.match(/can’t be measured yet/g) || []).length, 1, 'said once');
     assert.ok(!MISSED.test(v), 'no missed ₹'); assert.ok(!/₹[\d.,]+(k| lakh| Cr)?\s*a day/.test(v), 'no ₹ a day');
     assert.match(v, /4 pieces ordered, waiting for stock/); assert.ok(!BRAND_WORDS.test('4 pieces ordered, waiting for stock'));
@@ -129,7 +129,7 @@ test('drawer: missed tiles "can’t measure yet", the reason in the story, no �
     assert.match(tileB, /^(can’t measure yet|not known|rough ₹[\d.,]+(k| lakh)?)$/, 'no other ₹');
     if (rough) assert.match(await pg.innerText('#missed-tile small'), /only days the page was closed/);
     assert.match(await pg.innerText('#drawer .pstory'), rough ? /Rough estimate ₹[\d.,]+(k| lakh)?( \([^)]*\))? · only days the page was closed/ : /Missed sales can’t be measured yet: Shopify keeps a reliable stock count for only 0% of best-seller sales \(we need 80%\), so we can’t count a ₹ for their empty days\./);
-    assert.match(await pg.innerText('#page-closed'), /^Page showed sold out on 9 of 21 days recorded \(since \d+ \w{3} \d{4}\)\.$/);
+    assert.match(await pg.innerText('#page-closed'), /^Page showed sold out on 9 of 21 days recorded \(our record starts \d+ \w{3} \d{4}\)\.$/);
     assert.ok(await pg.$eval('#page-closed', (e) => !!e.closest('.ycal') || !document.querySelector('#drawer .ycal')), 'beside the day calendar (or alone when it is hidden)');
     assert.match(await pg.innerText('#stock-tile small'), /4 pieces ordered, waiting for stock/);
     await pg.click('#why > summary');

@@ -102,8 +102,8 @@ const PHONES = [[390, 844], [360, 740]];   // SW-023: every phone check at both 
 test('Phone 390 and 360: new small buttons are at least 44 px tall; sort label names the list order', opts, async () => {
   for (const [w, h] of PHONES) {
     const pg = await page(w, h);
-    await pg.goto(base + '/#products'); await pg.waitForSelector('[data-filter-products="pause"]');
-    await pg.click('[data-filter-products="pause"]');
+    await pg.goto(base + '/#products'); await pg.waitForSelector('#f-more');
+    if (await pg.isVisible('[data-filter-products="pause"]')) await pg.click('[data-filter-products="pause"]'); else await pg.selectOption('#f-more', 'pause');   // 4.13.0: phones keep 2 chips
     const hs = await pg.$$eval('.mktbar .btn.xs', (b) => b.map((x) => x.getBoundingClientRect().height));
     assert.ok(hs.length && hs.every((x) => x >= 44), `${w}: button heights ${hs}`);
     assert.equal(await pg.$eval('.phone select[data-msort] option[value=""]', (o) => o.textContent), 'Out first, then fewest days left');
@@ -184,7 +184,7 @@ test('Reorder: every tab fits its box at 1280 and 1400 (All keeps Sales lost on 
 });
 
 test('Columns: every optional column is on by default; ones that do not fit step aside (named in a note), never a sideways scroll; unticking is remembered', opts, async () => {
-  const OPT = { reorder: ['In stock', 'Sells', 'Times out'], products: ['Category', 'Sells', 'Units sold', 'Share of demand lost', 'Times out', 'Overstock ₹', 'Profit lost', 'Margin'] };
+  const OPT = { reorder: ['In stock', 'Sells', 'Times out'], products: ['Sells', 'Times out', 'Overstock ₹', 'Profit lost', 'Margin'] };   // 4.13.0: Category, Units sold and Share of demand lost start off (Columns turns them on)
   for (const w of [1280, 1440, 1920]) {
     const ctx = await browser.newContext({ viewport: { width: w, height: 900 } });
     const pg = await ctx.newPage(); const errors = []; pg.on('pageerror', (e) => errors.push(e.message));
@@ -198,7 +198,7 @@ test('Columns: every optional column is on by default; ones that do not fit step
       assert.equal(m.scrollx, false, `${w} ${view}: no sideways scroll inside the table either`);
       assert.ok(m.tw <= m.bw + 1, `${w} ${view}: table ${m.tw} fits ${m.bw}`);
       for (const c of OPT[view]) assert.ok(m.shown.includes(c) || m.aside.includes(c), `${w} ${view}: ${c} is on (shown, or stepped aside for width)`);
-      if (m.aside.length) assert.ok(m.aside.every((c) => m.hint.includes(c)), `${w} ${view}: the note names ${m.aside}`);
+      if (m.aside.length) assert.equal(m.hint, '', `${w} ${view}: 4.13.0: no note for columns set aside (the Columns menu lists them)`);
       else assert.equal(m.hint, '', `${w} ${view}: nothing aside, no note`);
       if (w === 1920 && view === 'reorder') assert.deepEqual(m.aside, [], '1920: every Reorder column fits');
     }
@@ -268,7 +268,7 @@ test('final critic round 1: Overview tiles do not repeat the headline (SIMP-1); 
 test('final critic round 1, phones 390 and 360 (M2–M8, M10): Pause names readable, chips, cards, folds, range, text sizes', opts, async () => {
   for (const [w, h] of PHONES) {
     const pg = await page(w, h);
-    await pg.goto(base + '/#products'); await pg.click('[data-filter-products="pause"]'); await pg.waitForSelector('[data-filter-products="pause"].on'); await pg.waitForSelector('.phone .mcard');
+    await pg.goto(base + '/#products'); await pg.waitForSelector('#f-more'); if (await pg.isVisible('[data-filter-products="pause"]')) { await pg.click('[data-filter-products="pause"]'); await pg.waitForSelector('[data-filter-products="pause"].on'); } else { await pg.selectOption('#f-more', 'pause'); await pg.waitForSelector('#f-more.on'); } await pg.waitForSelector('.phone .mcard');
     const h3 = await pg.$$eval('.phone .mcard header h3', (x) => x.slice(0, 20).map((e) => e.getBoundingClientRect().width));
     assert.ok(Math.min(...h3) >= 150, `${w}: M2 Pause card names ${Math.min(...h3)} px wide`);
     const sortBy = await pg.$eval('.msort > span', (e) => e.getBoundingClientRect().height);
@@ -296,6 +296,7 @@ test('final critic round 1, phones 390 and 360 (M2–M8, M10): Pause names reada
     }
     await pg.goto(base + '/?role=all#reorder'); await pg.waitForSelector('.phone .mcard');
     await pg.click('.phone .mcard h3'); await pg.waitForSelector('#drawer .pstory');   // 1.4.1: the 12-month stock chart, drawn when scrolled to
+    await pg.evaluate(() => document.querySelectorAll('#drawer details.sec').forEach((d) => { d.open = true; }));   // 4.13.0: Stock level is folded
     await pg.evaluate(async () => { const c = document.querySelector('.drawer-card'); for (let y = 0; y < c.scrollHeight; y += 300) { c.scrollTop = y; await new Promise((r) => setTimeout(r, 40)); } });
     await pg.waitForSelector('svg[aria-label^="Stock at each day"] text');
     const over = await pg.$eval('svg[aria-label^="Stock at each day"]', (svg) => { const W = svg.viewBox.baseVal.width; return [...svg.querySelectorAll('text')].map((t) => t.getBBox()).filter((b) => b.x + b.width > W + 0.5 || b.x < -0.5).length; });

@@ -60,10 +60,10 @@ test('1440 + 390: unseen: the line in net pieces above the stock graph; not know
   for (const [w, h] of SIZES) {
     const pg = await drawer(w, h, (p) => { p.stockSeen = 'unseen'; p.seen = { seen: 30, of: 340, net: 329, netSeen: 26 }; p.sold = { ...p.sold, units: 329 }; p.span = { ...p.span, days: 365 }; p.outs = { ...p.outs, times: 2, days: 12.5, longest: { from: p.span.from, to: p.span.from, days: 9 } }; }, (j) => { j.stockouts = []; });
     assert.equal(await pg.textContent('#unseen'), 'Shopify’s stock count didn’t change on most days this sold (303 of 329 pieces), so its stock line and days out may be wrong.');
-    assert.equal(await pg.evaluate(() => document.getElementById('unseen').closest('section').querySelector('h2').textContent), 'Stock level', 'in the Stock level panel, above its graph');
-    assert.ok(await pg.evaluate(() => { const u = document.getElementById('unseen'), c = u.closest('section').querySelector('.chartbox'); return !!(u.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING); }));
+    assert.equal(await pg.evaluate(() => document.getElementById('unseen').closest('section, details').querySelector('h2').textContent), 'Stock level', 'in the Stock level panel, above its graph');
+    assert.ok(await pg.evaluate(() => { const u = document.getElementById('unseen'), c = u.closest('section, details').querySelector('.chartbox'); return !!(u.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING); }));
     await blindParts(pg, 'unseen');
-    assert.match(await pg.textContent('#out-tile b'), /^2× · 12\.5 days$/); assert.match(await pg.textContent('#out-tile small'), /^may be wrong · longest/);
+    assert.match(await pg.textContent('#out-tile b'), /^2× · 12½ days$/); assert.match(await pg.textContent('#out-tile small'), /^may be wrong · longest/);
     assert.equal(await sideways(pg), 0, `${w}: no sideways scroll`);
     assert.deepEqual(pg.errors, []);
     await pg.context().close();
@@ -125,7 +125,7 @@ test('1440 + 390: a keep-selling product\'s last days read "Keeps selling at 0 i
   for (const [w, h] of SIZES) {
     const pg = await drawer(w, h, (p) => { p.stockSeen = 'always'; }, (j) => { if (j.product) { j.product.why = txt; j.product.keepsWhy = txt; } });
     await pg.waitForSelector('#hour-fold');
-    const fold = await pg.innerText('#hour-fold');
+    const fold = await pg.$eval('#hour-fold', (e) => e.textContent.replace(/\s+/g, ' '));   // 4.13.0: closed by default
     assert.ok(fold.includes(txt), fold.slice(0, 200)); assert.ok(!/No sales lately/.test(fold));
     assert.equal(await sideways(pg), 0, `${w}`);
     assert.deepEqual(pg.errors, []);

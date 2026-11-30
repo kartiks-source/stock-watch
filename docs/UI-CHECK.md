@@ -20,7 +20,7 @@ Measured on the brand page (month and 12 months), Best sellers and All products,
 
 ## B. Judgement (the UI checker agent, every change, whole page — never one line at a time)
 - **One job per screen.** Name it. Every element either serves it or moves behind a tap.
-- **Say it once.** A fact on screen twice is a defect (headline repeating a tile, a label repeating a column header, a footnote repeating the why).
+- **Say it once.** A fact on screen twice is a defect (headline repeating a tile, a label repeating a column header, a footnote repeating the why). Named exception: the product panel's summary sentence may restate its tiles (the agency reads it aloud; the tiles are for scanning).
 - **Progressive disclosure.** Reasons, method, caveats → "How sure are we?" or the product panel. The page shows answers.
 - **Three type sizes on a screen, two weights.** One red (missed, measured), one grey (rough / secondary). No third accent.
 - **Numbers:** one unit per figure, tabular figures in columns, no decimals that don't change a decision.
