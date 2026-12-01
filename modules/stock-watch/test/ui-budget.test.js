@@ -136,7 +136,8 @@ for (const [page, hash] of [['Out now', '#best'], ['Ads', '#ads'], ['Products', 
       }
       if (page === 'Products') {
         assert.ok((phone ? m.cards : m.trs).every((x) => x <= (phone ? 96 : 56)), `${tag} rows ${JSON.stringify((phone ? m.cards : m.trs).filter((x) => x > (phone ? 96 : 56)).slice(0, 4))}`);
-        if (!phone) assert.ok(m.cols <= 8 + (m.heads.includes('Cancel/refund %') ? 1 : 0), `${tag} ${m.cols} columns: ${m.heads.join(' | ')}`);   // + returns, only when the store's data has them assert.equal(m.note, false, `${tag} "Not shown at this width"`);
+        if (!phone) assert.ok(m.cols <= 8 + (m.heads.includes('Cancel/refund %') ? 1 : 0), `${tag} ${m.cols} columns: ${m.heads.join(' | ')}`);   // + returns, only when the store's data has them
+        assert.equal(m.note, false, `${tag} "Not shown at this width"`);
         if (phone) assert.ok(m.chips <= 1, `${tag} chips overflow ${m.chips}px`); assert.deepEqual(m.days, [], `${tag} days left whole numbers or 90+`);
       }
       await ctx.close();

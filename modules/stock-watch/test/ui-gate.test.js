@@ -267,8 +267,11 @@ test('4.10.1: some months count every product, some best sellers only: the colum
     await pg.click('.scope button[data-scope="all"]'); await pg.waitForFunction(() => /products ran out/.test(document.querySelector('.brand-h h1').textContent));
     assert.ok(await pg.$('.ptable sup'), `mixed months: some rows best sellers only ${await pg.innerText('#past')}`);
     assert.equal((await pg.textContent('#past-note')).trim(), '* best sellers only that month', 'mixed: one line says which');
-    const k = await pg.$$eval('.ptable tbody tr:has(sup)', (rs) => rs[rs.length - 1].dataset.month);   // the oldest: last month may still be open (1st–3rd) await pg.click(`.ptable tbody tr[data-month="${k}"]`); await pg.waitForFunction((x) => document.querySelector(`.ptable tr.on[data-month="${x}"]`), k);
-    assert.equal((await pg.textContent('#gate-why')).trim(), 'Other products aren’t counted for this month: x.', 'a closed month says its own locked reason, not today’s');
+    await pg.waitForLoadState('networkidle');   // the scope switch reloads the report: let it land before picking a month
+    const k = await pg.$$eval('.ptable tbody tr:has(sup)', async (rs) => { const j = await (await fetch('/api/brand?store=sammsara-demo')).json(), held = new Map(j.months.map((m) => [m.key, m]));   // a month with sales the page can open, closed first
+      const ks = rs.map((r) => r.dataset.month).filter((m) => held.has(m) && held.get(m).days > 0); return ks.find((m) => held.get(m).closed) || ks[0]; });   /* the oldest month with sales (not the 12-month row), closed first */
+    await pg.click(`.ptable tbody tr[data-month="${k}"]`); await pg.waitForFunction((x) => document.querySelector(`.ptable tr.on[data-month="${x}"]`), k);
+    assert.equal((await pg.textContent('#gate-why')).trim(), 'Other products aren’t counted for this month: x.', `a closed month says its own locked reason, not today’s (${k})`);
     assert.equal(await sideways(pg), 0, `${w}`); assert.deepEqual(pg.errors, []);
     await pg.context().close();
   }

@@ -436,10 +436,10 @@
     const sa = scope() === 'all', rows = [...(b.now || []), ...(sa ? b.nowAll || [] : [])].filter((p) => !p.inactive).sort((x, y) => (y.out - x.out) || (y.lostMonth - x.lostMonth) || (y.sold - x.sold)), noun = sa ? 'products' : 'best sellers', out = rows.filter((p) => p.out), m = b.months[b.months.length - 1];
     const lost = rows.reduce((s, p) => s + (p.lostMonth || 0), 0);   // counted: the same ₹ as the month table (1.4.4)
     const wait = (p) => (p.waiting > 0 ? ` <small class="wait">${p.waitingMore ? 'at least ' : ''}${inr.format(p.waiting)} piece${p.waiting === 1 ? '' : 's'} ordered, waiting for stock</small>` : '');   // 4.9.0 (§36)
-    const nowCell = (p) => (p.out ? `<span class="st g-today">Out${sinceText(p)}</span>${p.variantsLive > 1 ? ` <small class="muted">${p.outVariants} of ${p.variantsLive} options</small>` : ''}${wait(p)}` : `<span class="st ok">In stock · ${inr.format(p.stock)}</span>`);
+    const nowCell = (p) => (p.out ? `<span class="st g-today">Out${sinceText(p)}</span>${p.variantsLive > 1 ? ` <small class="muted" title="${p.outVariants} of ${p.variantsLive} options out">${p.outVariants}/${p.variantsLive} options</small>` : ''}${wait(p)}` : `<span class="st ok">In stock · ${inr.format(p.stock)}</span>`);
     const times = (p) => (p.times > 1 ? `ran out ${inr.format(p.times)} times this year` : p.times === 1 ? 'first time this year' : '');
     const cost = (p) => (p.out && p.costPerDay ? `<span><b class="lostv">${rs(p.costPerDay)}</b> a day</span>` : '');
-    const bestCell = (p) => SW_PROD.cell(p, { sub: rk(p), extra: (sa && p.best ? '<span class="best">Best seller</span>' : '') + topUp(p) });
+    const bestCell = (p) => SW_PROD.cell(p, { sub: topUp(p) + rk(p), extra: sa && p.best ? '<span class="best">Best seller</span>' : '' });   // 4.16.2: the top-up chip on the rank line, so a long name doesn't add a line
     const noR = (p) => (p.withheld ? untrusted(p) || 'not counted yet' : p.daysOutMonth > 60 || p.allApart ? 'out 60+ days' : 'no ₹');   // 4.13.0: a reason in words, never a dash
     const cols = [
       { k: 'name', label: sa ? 'Product' : 'Best seller', f: (p) => bestCell(p) },
