@@ -28,7 +28,7 @@
  *
  *   monthsOf(month)            pure: { a: {from,to}, b: {from,to} } for the month and the month before
  *   ladder(a, b)               pure: two windows' rows → the answer
- *   fetchWindow(q, w)          six read-only ShopifyQL reads for one month
+ *   fetchWindow(q, w)          seven read-only ShopifyQL reads for one month (+ product type; orders carry their day)
  *   compare(q, month)          both months → ladder (never throws: { ok: false, error })
  */
 const QL_VERSION = '2025-10';
@@ -55,10 +55,11 @@ const lastClosed = (todayKey) => { const [y, m] = todayKey.split('-').map(Number
 const QL = {
   tot: (w) => `FROM sales SHOW orders, gross_sales, discounts, net_sales, average_order_value SINCE ${w.from} UNTIL ${w.to}`,
   prod: (w) => `FROM sales SHOW orders, gross_sales, discounts GROUP BY product_title SINCE ${w.from} UNTIL ${w.to} LIMIT ${CAP}`,
-  ord: (w) => `FROM sales SHOW orders, gross_sales, discounts GROUP BY order_id, sales_channel SINCE ${w.from} UNTIL ${w.to} LIMIT ${CAP}`,
+  ord: (w) => `FROM sales SHOW orders, gross_sales, discounts GROUP BY order_id, sales_channel, day SINCE ${w.from} UNTIL ${w.to} LIMIT ${CAP}`,
   chan: (w) => `FROM sales SHOW orders, gross_sales, discounts GROUP BY sales_channel SINCE ${w.from} UNTIL ${w.to} LIMIT 200`,
   who: (w) => `FROM sales SHOW orders, gross_sales, discounts GROUP BY new_or_returning_customer SINCE ${w.from} UNTIL ${w.to} LIMIT 20`,
   offer: (w) => `FROM sales SHOW orders, discounts GROUP BY discount_name SINCE ${w.from} UNTIL ${w.to} LIMIT 500`,
+  type: (w) => `FROM sales SHOW orders, gross_sales, discounts GROUP BY product_type SINCE ${w.from} UNTIL ${w.to} LIMIT 500`,
 };
 
 function rowsOf(td) {
@@ -92,8 +93,10 @@ function sideOf(w) {
   for (const p of prods.values()) { pg += p.g; pd += p.d; if (p.g > 0 && p.d >= GIFT * p.g) { giftNet += p.g - p.d; giftD += p.d; p.gift = true; } }
   /* paidD = discounts on paid products only; custom = (gross − discount) of everything not on a product row. Exact: G − D = Σ products g
      − paidD + giftNet + custom. (Shopify's product rows carry every order-level discount spread over lines, checked on 3 stores.) */
-  const ords = (w.ord || []).filter((r) => num(r.orders) > 0).map((r) => ({ v: num(r.gross_sales) + num(r.discounts), draft: r.sales_channel === DRAFT }));
-  return { N, G, D, net: G - D, aov: N ? (G - D) / N : 0, shopAov: t.average_order_value == null ? null : num(t.average_order_value), prods, giftNet, otherG: (G - pg) - (D - pd), paidD: pd - giftD, vals: ords.map((x) => x.v), store: ords.filter((x) => !x.draft).map((x) => x.v), drafts: ords.filter((x) => x.draft).map((x) => x.v) };
+  const ords = (w.ord || []).filter((r) => num(r.orders) > 0).map((r) => ({ v: num(r.gross_sales) + num(r.discounts), draft: r.sales_channel === DRAFT, day: r.day == null ? '' : String(r.day).slice(0, 10) }));
+  const byDay = new Map(); for (const o of ords) { if (!o.day) continue; const x = byDay.get(o.day) || { n: 0, v: 0 }; x.n++; x.v += o.v; byDay.set(o.day, x); }
+  const daily = [...byDay.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([d, x]) => ({ d: +d.slice(8, 10), n: x.n, aov: x.v / x.n }));
+  return { N, G, D, net: G - D, aov: N ? (G - D) / N : 0, shopAov: t.average_order_value == null ? null : num(t.average_order_value), prods, giftNet, otherG: (G - pg) - (D - pd), paidD: pd - giftD, vals: ords.map((x) => x.v), store: ords.filter((x) => !x.draft).map((x) => x.v), drafts: ords.filter((x) => x.draft).map((x) => x.v), daily, prodOrders: [...prods.values()].reduce((t, p) => t + p.o, 0) };
 }
 const varOf = (v) => { if (v.length < 2) return 0; const m = v.reduce((s, x) => s + x, 0) / v.length; return v.reduce((s, x) => s + (x - m) ** 2, 0) / (v.length - 1); };
 const median = (v) => { if (!v.length) return 0; const s = [...v].sort((x, y) => x - y), h = s.length >> 1; return s.length % 2 ? s[h] : (s[h - 1] + s[h]) / 2; };
@@ -109,6 +112,27 @@ function splitBy(ra, rb, kf, A, B) {
   }
   groups.sort((p, q) => Math.abs(q.share + q.within) - Math.abs(p.share + p.within));
   return { share, within, groups, covered: [...a.values()].reduce((s, x) => s + x.o, 0) === A.N && [...b.values()].reduce((s, x) => s + x.o, 0) === B.N };
+}
+
+/** reach × spend split over any product grouping (rows with key kf), the same midpoint rule as products; rows only (not in the ladder). */
+function groupShift(ra, rb, kf, A, B) {
+  const m = (rows) => { const x = new Map(); for (const r of rows || []) { const o = num(r.orders); if (!(o > 0)) continue; const name = r[kf] == null ? '' : String(r[kf]).trim(), k = name.toLowerCase(); const p = x.get(k) || { o: 0, g: 0, name }; p.o += o; p.g += num(r.gross_sales); x.set(k, p); } return x; };   // "CARPET" and "Carpet" are one type
+  const a = m(ra), b = m(rb), out = [];
+  for (const k of new Set([...a.keys(), ...b.keys()])) {
+    const x = a.get(k), y = b.get(k), o0 = x ? x.o : 0, o1 = y ? y.o : 0, r0 = o0 / A.N, r1 = o1 / B.N, s0 = o0 ? x.g / o0 : y.g / o1, s1 = o1 ? y.g / o1 : s0;
+    const re = (r1 - r0) * (s0 + s1) / 2, sp = (r0 + r1) / 2 * (s1 - s0);
+    out.push({ k: (x || y).name, o: [o0, o1], per100: [r0 * 100, r1 * 100], spend: [o0 ? s0 : null, o1 ? s1 : null], reach: re, spendFx: sp, total: re + sp });
+  }
+  return out.sort((p, q) => Math.abs(q.total) - Math.abs(p.total));
+}
+/** Order values in 6 buckets (edges from both months' orders, rounded), share of each month's orders per bucket. */
+function bucketsOf(a, b) {
+  const all = [...a, ...b].sort((x, y) => x - y); if (all.length < 10) return null;
+  const nice = (v) => { if (v <= 0) return 0; const p = 10 ** Math.floor(Math.log10(v)), f = v / p; return [1, 1.5, 2, 2.5, 3, 4, 5, 7.5, 10].reduce((b, c) => (Math.abs(c - f) < Math.abs(b - f) ? c : b), 1) * p; };   // nearest of 1, 1.5, 2, 2.5, 3, 4, 5, 7.5 × 10ⁿ
+  const q = (f) => all[Math.min(all.length - 1, Math.floor(f * all.length))];
+  const edges = [...new Set([0.2, 0.4, 0.6, 0.8, 0.95].map((f) => nice(q(f))))].filter((e) => e > 0).sort((x, y) => x - y);
+  const count = (v) => { const c = new Array(edges.length + 1).fill(0); for (const x of v) { let i = 0; while (i < edges.length && x >= edges[i]) i++; c[i]++; } return c.map((n) => (v.length ? n / v.length : 0)); };
+  return { edges, a: count(a), b: count(b) };
 }
 
 /** Two windows → the ladder, the product rows, the noise band, side views, offers. */
@@ -154,6 +178,9 @@ function ladder(wa, wb) {
     noise: band == null ? null : { band, real: Math.abs(delta) > band, n: [n0, n1] }, drafts,
     rows: rows.slice(0, TOP), rest: restSum, products: rows.length,
     channel: splitBy(wa.chan, wb.chan, 'sales_channel', A, B), who: splitBy(wa.who, wb.who, 'new_or_returning_customer', A, B),
+    types: groupShift(wa.type, wb.type, 'product_type', A, B).slice(0, TOP),
+    daily: [A.daily, B.daily], buckets: bucketsOf(A.vals, B.vals),
+    kpi: { prodPerOrder: [A.prodOrders / A.N, B.prodOrders / B.N], newShare: (() => { const f = (rows, S) => { const r = (rows || []).find((x) => /^new/i.test(String(x.new_or_returning_customer || ''))); return r ? num(r.orders) / S.N : null; }; return [f(wa.who, A), f(wb.who, B)]; })() },
     offers, capped, shopAov: [A.shopAov, B.shopAov], discPer: [A.paidD / A.N, B.paidD / B.N],
   };
 }
@@ -171,4 +198,4 @@ async function compare(q, month) {
 let side = null;
 const file = () => side || (side = require('./sidefile').sideFile('aov.json'));
 
-module.exports = { file, monthsOf, lastClosed, QL, Q, GIFT, NOISE_SE, TOP, rowsOf, sideOf, splitBy, ladder, fetchWindow, compare };
+module.exports = { file, groupShift, bucketsOf, monthsOf, lastClosed, QL, Q, GIFT, NOISE_SE, TOP, rowsOf, sideOf, splitBy, ladder, fetchWindow, compare };

@@ -258,10 +258,12 @@ test('1440: the switch: Best sellers by default, every part follows, remembered;
   await pg.click('.scope button[data-scope="best"]'); await pg.waitForSelector('.scope button.on[data-scope="best"]');
   /* the pages' line: the same scope, the period's dates */
   await pg.goto(`${base}/?store=sammsara-demo#products`); await pg.waitForSelector('#scope-line', { state: 'attached' });   // 4.13.0: computers show one stats line; the scope line is the phones'
-  const r = await (await fetch(`${base}/api/report?days=month&store=sammsara-demo`)).json();
+  /* the page opens on This month, or on Last month on the 1st–3rd (a month closes 3 days after it ends): ask for the same period */
+  const pd = await pg.evaluate(() => { const t = new Date().toISOString().slice(0, 10); if (+t.slice(8, 10) > 3) return 'month'; const d = new Date(Date.UTC(+t.slice(0, 4), +t.slice(5, 7) - 2, 1)); return `${d.toISOString().slice(0, 7)}-01..${new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).toISOString().slice(0, 10)}`; });
+  const r = await (await fetch(`${base}/api/report?days=${pd}&store=sammsara-demo`)).json();
   const bestCounted = r.products.reduce((s, p) => s + (p.abc === 'A' ? p.lostCounted || 0 : 0), 0);
   const line = await pg.textContent('#scope-line');
-  const rb = await (await fetch(`${base}/api/report?days=month&best=1&store=sammsara-demo`)).json();   // 4.2.0: All products opens on This month
+  const rb = await (await fetch(`${base}/api/report?days=${pd}&best=1&store=sammsara-demo`)).json();   // 4.2.0: All products opens on This month
   assert.ok(Math.abs(rb.totals.lost - bestCounted) <= rb.products.length, `best=1 total ${rb.totals.lost} = its rows ${bestCounted}`);
   { const m = line.replace(/,/g, '').match(/^₹([\d.]+)\s*(lakh|Cr|k)? missed · best sellers/), v = m ? +m[1] * ({ lakh: 1e5, Cr: 1e7, k: 1e3 }[m[2]] || 1) : NaN; assert.ok(Math.abs(v - rb.totals.lost) <= Math.max(rb.totals.lost * 0.006, 600), `${line} vs ${rb.totals.lost}`); }   // 4.13.0: one decimal, like the brand tiles
   assert.match(line, /\d+ \w{3} – \d+ \w{3}$/);

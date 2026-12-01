@@ -1,6 +1,7 @@
 'use strict';
 /* 4.15.0 (§40, docs/UI-CHECK.md): the AOV page in a real browser at 390 and 1440, a real move and a normal swing.
-   Budgets: no sideways scroll, headline ≤ 2 lines (phone) / 1 (desktop), ≤ 40 words before the first ladder row,
+   4.16.0 layout (everything open): no sideways scroll, the before → after AOV on one line and visible without scrolling,
+   nothing folded but "How it's counted", every tab fills with rows, the bridge adds up, no NaN; plus
    text ≥ 11 px, tap targets ≥ 32 px, the ladder visible above the fold on a phone, ladder adds up to the headline. */
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('fs'), os = require('os'), path = require('path');
 let pw = null; try { pw = require(process.env.PLAYWRIGHT_PATH || 'playwright'); } catch { /* not installed: skip */ }
@@ -49,7 +50,7 @@ test.after(async () => { if (browser) await browser.close(); if (server && serve
 
 const MEASURE = (firstSel) => {
   const vis = (e) => { if (e.closest('details:not([open])') && !e.closest('summary')) return false; const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; };
-  const h1 = document.querySelector('.aov-h h1'), lad = document.querySelector('#aov-ladder .aov-l');
+  const h1 = document.querySelector('.aov-hero .hn b'), lad = document.querySelector('.aov-hero .hn');
   const lh = h1 ? parseFloat(getComputedStyle(h1).lineHeight) || 24 : 24;
   const view = document.querySelector('#view'), first = document.querySelector(firstSel) || lad;
   let words = 0;
@@ -68,20 +69,22 @@ for (const [label, fx] of [['real move', REAL], ['normal swing', FLAT], ['real r
       try {
         await page.goto(`${base}/?store=sammsara-demo#aov`);
         await page.waitForSelector('#aov-ladder', { timeout: 15000, state: 'attached' });
-        if (fx === FLAT) await page.click('#aov-small > summary');
-        const m = await page.evaluate(MEASURE, fx === FLAT ? '#aov-small > summary' : '#aov-ladder .aov-l');
+                const m = await page.evaluate(MEASURE, '.aov-hero .hn');
         assert.ok(m.scrollX <= 0, `sideways scroll ${m.scrollX}px`);
-        assert.ok(m.h1Lines <= (w < 600 ? 2 : 1), `headline ${m.h1Lines} lines`);
-        assert.ok(m.words <= 40, `${m.words} words before the first row`);
+        assert.ok(m.h1Lines <= 1, `AOV figure on ${m.h1Lines} lines`);
+        assert.deepEqual(await page.$$eval('#view details', (d) => d.map((x) => x.id)), ['aov-how'], 'nothing folded but How it’s counted');
         assert.deepEqual(m.tapsAll, [], 'tap targets under 32px (list)');
         assert.deepEqual(m.small, [], 'text under 11px');
         assert.deepEqual(m.taps, [], 'tap targets under 32px');
-        assert.ok(m.ladderBottom < m.h, `first ladder row ends at ${m.ladderBottom}px of ${m.h}`);
-        if (fx === FLAT) { assert.match(m.text, /Too small to tell from the usual/); assert.doesNotMatch(m.text, /Nothing to fix/); }
+        assert.ok(m.ladderBottom < m.h, `the AOV figure ends at ${m.ladderBottom}px of ${m.h}`);
+        for (const tb of ['types', 'who', 'channel', 'offers', 'products']) { await page.click(`.aov-tabs [data-aovtab="${tb}"]`); await page.waitForSelector(`.aov-tabs [data-aovtab="${tb}"].on`); const tt = await page.innerText('#aov-tabbody'); assert.ok(tt.trim().length > 10, tb); assert.doesNotMatch(tt, /NaN|undefined/, tb); }
+        const wf = await page.$$eval('#aov-ladder .wf-r b', (b) => b.map((x) => +x.textContent.replace(/[^\d−+-]/g, '').replace('−', '-')));
+        assert.ok(Math.abs(wf[0] + wf.slice(1, -1).reduce((t, v) => t + v, 0) - wf[wf.length - 1]) <= wf.length, `bridge adds up: ${wf}`);
+        if (fx === FLAT) { assert.match(m.text, /Within the usual ±₹[\d,]+ swing/); assert.doesNotMatch(m.text, /Nothing to fix/); }
         else if (fx === UP) {
-          assert.match(m.text, /AOV ₹[\d,]+ · up ₹[\d,]+ vs Oct/); assert.doesNotMatch(m.text, /Fewer orders had|didn’t keep up|made up for the lower AOV|Check its stock/);
+          assert.match(m.text, /AOV up ₹[\d,]+ vs Oct/); assert.doesNotMatch(m.text, /Fewer orders had|didn’t keep up|made up for the lower AOV|Check its stock/);
           assert.match(m.text, /<img src=x/); assert.equal(await page.evaluate(() => window.__x), undefined, 'a product name is text, never HTML');
-        } else { assert.match(m.text, /AOV ₹[\d,]+ · down ₹[\d,]+ vs Oct/); assert.match(m.text, /Check first/); assert.match(m.text, /Fewer orders had/); }
+        } else { assert.match(m.text, /AOV down ₹[\d,]+ vs Oct/); assert.match(m.text, /Real move/); assert.match(m.text, /Check first/); assert.match(m.text, /Fewer orders had/); }
         assert.doesNotMatch(m.text, /NaN|undefined|null/);
       } finally { await page.close(); }
     });

@@ -3,6 +3,15 @@
 User-facing changes, newest first. Semver: minor when a number's rule changes or a feature lands, patch for fixes. The version in `package.json` matches the top heading. Versions before 0.9.0 were reconstructed from `docs/DEVLOG.md` on 20 Nov 2026 (no tags existed); dates are the DEVLOG dates. Per DEVLOG, nothing from 0.6.0 on has been deployed yet. Since 1.0.0-rc.1, `/health`, `/status` and the page footer show the version and the build's commit (SW-056); `test/docs.test.js` checks the top heading matches `package.json`.
 
 
+## 4.16.0 · 2026-12-01 · AOV page: everything open, charts and tabs
+
+- The AOV page opens fully, with nothing in a dropdown except "How it's counted". The top card shows last month's AOV → this month's in large type, the move in ₹ and %, and whether it's a real move or within the usual swing.
+- New charts: AOV each day (this month against last, with each month's average), and order sizes (the share of orders in each ₹ band, both months).
+- KPI cards: orders, sales, median order, products per order, discount per order, new buyers. Each shows "was" and the change; red only when it's worse.
+- "How Oct became Nov" is now a bridge chart. Tap a step to jump to what moved it.
+- "What moved AOV" has tabs: Products, Product type (from Shopify), New vs returning, Channel, Offers. Each row has a ± bar.
+- Seven Shopify reads a month (adds product type; orders now carry their day). No stock-out number changes.
+
 ## 4.15.0 · 2026-12-01 · AOV: why it moved
 
 - New page "AOV" (rail): one ended month against the month before. Headline: AOV now, the move in ₹ per order, and whether it is a real move or normal swing.
