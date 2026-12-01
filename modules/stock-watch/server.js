@@ -24,6 +24,7 @@ const engine = require('./src/engine');
 const rows = require('./src/rows');
 const demo = require('./src/demo');
 const keys = require('./src/keys');
+const aov = require('./src/aov');   // 4.15.0 (§40): why AOV moved
 const alert = require('./src/alert');
 const shopify = require('./src/shopify');
 const backup = require('./src/backup');
@@ -456,6 +457,23 @@ function shopifyStatus(id = scope.id()) {
     backfilled: !!st.ordersCursor, scopes: shopify.SCOPES, apiVersion: shopify.API_VERSION, writeScopes: st.writeScopes || [], history: st.history || null, priceBasis: st.priceBasis || null, orderFields: st.orderFields || null,
     weekSales: st.weekSales ? (({ by: _by, ...w }) => w)(st.weekSales) : null, year: year.summary(year.load()) };   // 1.3.0: summary only, not the per-variant table
 }
+/** 4.15.0 (§40): the AOV comparison for a month: aov.json when fresh (12 h), else six reads per month; one run at a time per store+month.
+ *  A store not pulled from Shopify answers { ok: false, reason: 'no-shopify' } (a saved answer still shows: tests and demos). */
+const aovRuns = new Map(), AOV_TTL = 12 * 3600e3;
+const aovFile = () => aov.file();
+function aovFor(m, d) {
+  const saved = (aovFile().read() || {})[m];
+  if (saved && (Date.now() - saved.at < AOV_TTL || d.source !== 'live')) return Promise.resolve({ ...saved.r, at: saved.at });
+  if (d.source !== 'live' || !keys.status().source) return Promise.resolve({ ok: false, reason: 'no-shopify' });
+  const k = `${scope.id()}|${m}`;
+  if (aovRuns.has(k)) return aovRuns.get(k);
+  const run = aov.compare(shopify.gql, m).then((r) => {
+    if (r.ok && !readOnly()) { const all = aovFile().read() || {}; all[m] = { at: Date.now(), r }; for (const x of Object.keys(all).sort().slice(0, -13)) delete all[x]; aovFile().write(all); }
+    return { ...r, at: Date.now() };
+  }).finally(() => aovRuns.delete(k));
+  aovRuns.set(k, run);
+  return run;
+}
 /** Pull one store from Shopify (default: the current store). Queued behind any other store's pull. */
 function syncShopify(id = scope.id()) {
   if (!keys.status().source) return Promise.resolve({ skipped: true });
@@ -766,6 +784,13 @@ async function storeApi(req, res, url, role, id) {
     });
     if (url.v1) return send(res, 200, { ...stripRough(body), rev: cache.rev() });   // 4.11.0 (ADR-0021): the rough range is the brand page's only
     return send(res, 200, { ...body, rev: cache.rev() });
+  }
+  /** 4.15.0 (LOGIC §40, ADR-0022): why AOV moved, one ended month against the month before. Six ShopifyQL reads a month,
+   *  kept 12 h in aov.json (a closed month only moves with late edits); a store not on Shopify says so. */
+  if (p === '/api/aov' && req.method === 'GET') {
+    const last = aov.lastClosed(dayOf(Date.now())), m = url.searchParams.get('month') || last;
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(m) || m > last || m < aov.monthsOf(`${+last.slice(0, 4) - 1}-${last.slice(5)}`).b.key) return fail(res, 400, 'Pick one of the last 13 months that have ended');
+    return send(res, 200, { ok: true, last, month: m, aov: await aovFor(m, d) });
   }
   /** 1.4.6: the brand report's build (the parts of §4c, closed months as they closed) with every variant's days, shared by the
    *  brand report and the drawer, so both say the same money */

@@ -1,0 +1,174 @@
+'use strict';
+/*
+ * 4.15.0 (LOGIC.md §40, ADR-0022): why did AOV move? One month against the month before, from Shopify's own sales report
+ * (ShopifyQL, read_reports, read-only, totals only: no order download).
+ *
+ *   AOV = (gross sales − discounts) ÷ orders           before tax, shipping and returns. Shopify's own average_order_value is read too and
+ *                                                      shown when it differs by ₹5 and 0.5% or more (it counts some staff-typed orders differently)
+ *
+ * The ladder (exact, no leftover by construction; the order of the terms doesn't change it: every product's change is split
+ * at the average of the two months):
+ *   gross ÷ orders = Σ products  reach × spend  + gifts + other
+ *     reach = share of orders that had the product (orders with it ÷ all orders)
+ *     spend = gross ₹ of the product per order that had it (price × pieces × size picked)
+ *   Δ reach term  = Σ (reach1 − reach0) × (spend0 + spend1) / 2     "fewer orders had X"
+ *   Δ spend term  = Σ (reach0 + reach1) / 2 × (spend1 − spend0)     "people paid less when they bought X"
+ *     a product sold in one month only has one spend: its whole change is reach.
+ *   Δ discount    = −Δ (discounts on paid products ÷ orders)   (a custom line's discount is in Custom items, a gift's in gifts)
+ *   Δ gifts       = Δ ((gross − discounts) of free gifts ÷ orders): a product given away (discount ≥ GIFT of its gross in that
+ *                   month) is a gift: it would inflate both "reach" and "discount" by the same ₹ and cancel, so it is its own line
+ *   Δ other       = Δ ((gross − discount) not on any product row ÷ orders): custom items, late edits. Shown only when it isn't ₹0.
+ * Units are never used: an add-on line (₹56 "Text Customization" × 20) would swing a units-based "basket" term by thousands.
+ *
+ * Is it real? noise = 2 × √(var0/n0 + var1/n1) over every order's (gross − discounts). A move inside that band is "normal swing".
+ * Side views (not added to the ladder): share-vs-within split by sales channel and by new/returning customer (Shopify's own flag,
+ * correct at order time), each exact: share = Δ share of orders × average AOV of the group; within = average share × Δ group AOV.
+ * Offers: discount ₹ per order by discount name (an order can use more than one: they overlap and don't add up to the Discounts line).
+ * Nothing here says "caused": the page says what moved. Stock-outs are not an AOV term (a sale that never happened has no AOV).
+ *
+ *   monthsOf(month)            pure: { a: {from,to}, b: {from,to} } for the month and the month before
+ *   ladder(a, b)               pure: two windows' rows → the answer
+ *   fetchWindow(q, w)          six read-only ShopifyQL reads for one month
+ *   compare(q, month)          both months → ladder (never throws: { ok: false, error })
+ */
+const QL_VERSION = '2025-10';
+const Q = 'query Aov($q: String!) { shopifyqlQuery(query: $q) { tableData { columns { name } rows } parseErrors } }';
+const GIFT = 0.95;          // discount ≥ 95% of a product's gross in a month = given away free
+const NOISE_SE = 2;         // a move beyond 2 standard errors of the difference is "real"
+const TOP = 12;             // product rows sent; the rest are summed into one line
+const CAP = 10000;
+const DRAFT = 'Draft Orders';   // Shopify's channel for orders typed in by staff (often big one-off or custom orders)
+const ONE_OFF = 5;          // a product from fewer orders than this in both months is a one-off, not a trend
+const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
+const pad = (n) => String(n).padStart(2, '0');
+
+/** The month (YYYY-MM) and the month before, as whole calendar months. */
+function monthsOf(month) {
+  const [y, m] = month.split('-').map(Number);
+  const last = (yy, mm) => new Date(Date.UTC(yy, mm, 0)).getUTCDate();
+  const py = m === 1 ? y - 1 : y, pm = m === 1 ? 12 : m - 1;
+  return { a: { key: `${py}-${pad(pm)}`, from: `${py}-${pad(pm)}-01`, to: `${py}-${pad(pm)}-${last(py, pm)}` }, b: { key: month, from: `${month}-01`, to: `${month}-${last(y, m)}` } };
+}
+/** The last whole month before today (store day key YYYY-MM-DD). */
+const lastClosed = (todayKey) => { const [y, m] = todayKey.split('-').map(Number); return m === 1 ? `${y - 1}-12` : `${y}-${pad(m - 1)}`; };
+
+const QL = {
+  tot: (w) => `FROM sales SHOW orders, gross_sales, discounts, net_sales, average_order_value SINCE ${w.from} UNTIL ${w.to}`,
+  prod: (w) => `FROM sales SHOW orders, gross_sales, discounts GROUP BY product_title SINCE ${w.from} UNTIL ${w.to} LIMIT ${CAP}`,
+  ord: (w) => `FROM sales SHOW orders, gross_sales, discounts GROUP BY order_id, sales_channel SINCE ${w.from} UNTIL ${w.to} LIMIT ${CAP}`,
+  chan: (w) => `FROM sales SHOW orders, gross_sales, discounts GROUP BY sales_channel SINCE ${w.from} UNTIL ${w.to} LIMIT 200`,
+  who: (w) => `FROM sales SHOW orders, gross_sales, discounts GROUP BY new_or_returning_customer SINCE ${w.from} UNTIL ${w.to} LIMIT 20`,
+  offer: (w) => `FROM sales SHOW orders, discounts GROUP BY discount_name SINCE ${w.from} UNTIL ${w.to} LIMIT 500`,
+};
+
+function rowsOf(td) {
+  const cols = ((td && td.columns) || []).map((c) => c.name);
+  return ((td && td.rows) || []).map((r) => (Array.isArray(r) ? Object.fromEntries(cols.map((c, i) => [c, r[i]])) : r));
+}
+
+/** Six reads for one month. q = shopify.gql-like. Throws a plain message on a refused read. */
+async function fetchWindow(q, w) {
+  const out = { ...w };
+  for (const k of Object.keys(QL)) {
+    const d = await q(Q, { q: QL[k](w) }, { version: QL_VERSION }), r = d && d.shopifyqlQuery, pe = r && r.parseErrors;
+    if ((Array.isArray(pe) ? pe.length : pe) || !r || !r.tableData) throw new Error(`Shopify didn’t accept the ${k} read (${[].concat(pe || 'no table').map((x) => (x && x.message) || x).join('; ').slice(0, 160)})`);
+    out[k] = rowsOf(r.tableData);
+  }
+  out.capped = ['prod', 'ord'].filter((k) => out[k].length >= CAP);
+  return out;
+}
+
+/* ---------- pure maths ---------- */
+/** One month's numbers from its rows. Discounts arrive negative from Shopify; here d is positive ₹. */
+function sideOf(w) {
+  const t = (w.tot && w.tot[0]) || {};
+  const N = num(t.orders), G = num(t.gross_sales), D = -num(t.discounts);
+  const prods = new Map(); let pg = 0, pd = 0, giftNet = 0, giftD = 0;
+  for (const r of w.prod || []) {
+    const o = num(r.orders), g = num(r.gross_sales), d = -num(r.discounts), k = r.product_title == null ? '' : String(r.product_title).trim();
+    if (!k || !(o > 0)) continue;   // custom lines (no product) and rows with no order (late edits) are "Custom items": their gross AND discount
+    const p = prods.get(k) || { k, o: 0, g: 0, d: 0 }; p.o += o; p.g += g; p.d += d; prods.set(k, p);   // the same title twice: one product
+  }
+  for (const p of prods.values()) { pg += p.g; pd += p.d; if (p.g > 0 && p.d >= GIFT * p.g) { giftNet += p.g - p.d; giftD += p.d; p.gift = true; } }
+  /* paidD = discounts on paid products only; custom = (gross − discount) of everything not on a product row. Exact: G − D = Σ products g
+     − paidD + giftNet + custom. (Shopify's product rows carry every order-level discount spread over lines, checked on 3 stores.) */
+  const ords = (w.ord || []).filter((r) => num(r.orders) > 0).map((r) => ({ v: num(r.gross_sales) + num(r.discounts), draft: r.sales_channel === DRAFT }));
+  return { N, G, D, net: G - D, aov: N ? (G - D) / N : 0, shopAov: t.average_order_value == null ? null : num(t.average_order_value), prods, giftNet, otherG: (G - pg) - (D - pd), paidD: pd - giftD, vals: ords.map((x) => x.v), store: ords.filter((x) => !x.draft).map((x) => x.v), drafts: ords.filter((x) => x.draft).map((x) => x.v) };
+}
+const varOf = (v) => { if (v.length < 2) return 0; const m = v.reduce((s, x) => s + x, 0) / v.length; return v.reduce((s, x) => s + (x - m) ** 2, 0) / (v.length - 1); };
+const median = (v) => { if (!v.length) return 0; const s = [...v].sort((x, y) => x - y), h = s.length >> 1; return s.length % 2 ? s[h] : (s[h - 1] + s[h]) / 2; };
+
+/** Share-vs-within split of one grouping (rows with key field kf). Exact when the groups cover every order. */
+function splitBy(ra, rb, kf, A, B) {
+  const m = (rows) => { const x = new Map(); for (const r of rows || []) { const o = num(r.orders); if (!(o > 0)) continue; const k = r[kf] == null ? '' : String(r[kf]); const p = x.get(k) || { o: 0, net: 0 }; p.o += o; p.net += num(r.gross_sales) + num(r.discounts); x.set(k, p); } return x; };
+  const a = m(ra), b = m(rb); let share = 0, within = 0; const groups = [];
+  for (const k of new Set([...a.keys(), ...b.keys()])) {
+    const x = a.get(k), y = b.get(k), w0 = x ? x.o / A.N : 0, w1 = y ? y.o / B.N : 0, v0 = x ? x.net / x.o : null, v1 = y ? y.net / y.o : null;
+    const vBar = v0 == null ? v1 : v1 == null ? v0 : (v0 + v1) / 2, s = (w1 - w0) * vBar, wi = x && y ? (w0 + w1) / 2 * (v1 - v0) : 0;
+    share += s; within += wi; groups.push({ k, o: [x ? x.o : 0, y ? y.o : 0], aov: [v0, v1], share: s, within: wi });
+  }
+  groups.sort((p, q) => Math.abs(q.share + q.within) - Math.abs(p.share + p.within));
+  return { share, within, groups, covered: [...a.values()].reduce((s, x) => s + x.o, 0) === A.N && [...b.values()].reduce((s, x) => s + x.o, 0) === B.N };
+}
+
+/** Two windows → the ladder, the product rows, the noise band, side views, offers. */
+function ladder(wa, wb) {
+  const A = sideOf(wa), B = sideOf(wb);
+  if (!(A.N > 0) || !(B.N > 0)) return { ok: false, reason: 'no-orders', orders: [A.N, B.N] };
+  let reach = 0, spend = 0; const rows = [];
+  for (const k of new Set([...A.prods.keys(), ...B.prods.keys()])) {
+    const x = A.prods.get(k), y = B.prods.get(k);
+    if ((x && x.gift) || (y && y.gift)) {   // a gift in either month: its paid sales in the other month go to the gifts line too
+      if (x && !x.gift) { A.giftNet += x.g - x.d; A.paidD -= x.d; }
+      if (y && !y.gift) { B.giftNet += y.g - y.d; B.paidD -= y.d; }
+      continue;
+    }
+    const o0 = x ? x.o : 0, o1 = y ? y.o : 0, r0 = o0 / A.N, r1 = o1 / B.N;
+    const s0 = o0 ? x.g / o0 : y.g / o1, s1 = o1 ? y.g / o1 : s0;   // o > 0 on every kept row
+    const re = (r1 - r0) * (s0 + s1) / 2, sp = (r0 + r1) / 2 * (s1 - s0);
+    reach += re; spend += sp;
+    rows.push({ k, oneOff: Math.max(o0, o1) < ONE_OFF, o: [o0, o1], per100: [r0 * 100, r1 * 100], spend: [o0 ? s0 : null, o1 ? s1 : null], disc: [x && x.g ? x.d / x.g : null, y && y.g ? y.d / y.g : null], reach: re, spendFx: sp, total: re + sp });
+  }
+  const discount = -(B.paidD / B.N - A.paidD / A.N), gifts = B.giftNet / B.N - A.giftNet / A.N, other = B.otherG / B.N - A.otherG / A.N;
+  const delta = B.aov - A.aov, gap = delta - (reach + spend + discount + gifts + other);
+  const bandOf = (a, b) => (a.length > 1 && b.length > 1 ? NOISE_SE * Math.sqrt(varOf(a) / a.length + varOf(b) / b.length) : null);
+  const mean = (v) => (v.length ? v.reduce((t, x) => t + x, 0) / v.length : null);
+  const capped = [...new Set([...(wa.capped || []), ...(wb.capped || [])])];
+  const n0 = A.vals.length, n1 = B.vals.length, band = capped.includes('ord') ? null : bandOf(A.vals, B.vals);   // a cut-off order list can't give a band
+  /* draft (staff-typed) orders: the store's own orders without them, so a few big custom orders can't hide or fake a move */
+  const drafts = !capped.includes('ord') && (A.drafts.length || B.drafts.length) ? (() => {
+    const ex = [mean(A.store), mean(B.store)], eb = bandOf(A.store, B.store), net = (v) => v.reduce((t, x) => t + x, 0);
+    return { o: [A.drafts.length, B.drafts.length], aov: [mean(A.drafts), mean(B.drafts)], share: [net(A.drafts) / (A.net || 1), net(B.drafts) / (B.net || 1)],
+      store: { o: [A.store.length, B.store.length], aov: ex, delta: ex[0] != null && ex[1] != null ? ex[1] - ex[0] : null, band: eb, real: eb == null || ex[0] == null || ex[1] == null ? null : Math.abs(ex[1] - ex[0]) > eb } };
+  })() : null;
+  rows.sort((p, q) => Math.abs(q.total) - Math.abs(p.total));
+  const rest = rows.slice(TOP), restSum = { n: rest.length, reach: rest.reduce((s, r) => s + r.reach, 0), spendFx: rest.reduce((s, r) => s + r.spendFx, 0) };
+  const offers = (() => {
+    const m = (rows, S) => new Map((rows || []).filter((r) => r.discount_name != null && num(r.discounts) < 0).map((r) => [String(r.discount_name), -num(r.discounts) / S.N]));
+    const a = m(wa.offer, A), b = m(wb.offer, B);
+    return [...new Set([...a.keys(), ...b.keys()])].map((k) => ({ k, perOrder: [a.get(k) || 0, b.get(k) || 0], change: (b.get(k) || 0) - (a.get(k) || 0) })).sort((p, q) => Math.abs(q.change) - Math.abs(p.change)).slice(0, 5);
+  })();
+  return {
+    ok: true, months: [wa.key, wb.key], orders: [A.N, B.N], sales: [A.net, B.net], aov: [A.aov, B.aov], median: [median(A.vals), median(B.vals)], delta,
+    terms: { reach, spend, discount, gifts, other }, gap,
+    noise: band == null ? null : { band, real: Math.abs(delta) > band, n: [n0, n1] }, drafts,
+    rows: rows.slice(0, TOP), rest: restSum, products: rows.length,
+    channel: splitBy(wa.chan, wb.chan, 'sales_channel', A, B), who: splitBy(wa.who, wb.who, 'new_or_returning_customer', A, B),
+    offers, capped, shopAov: [A.shopAov, B.shopAov], discPer: [A.paidD / A.N, B.paidD / B.N],
+  };
+}
+
+/** Both months for one store. q = shopify.gql. Never throws. */
+async function compare(q, month) {
+  try {
+    const { a, b } = monthsOf(month);
+    const wa = await fetchWindow(q, a), wb = await fetchWindow(q, b);
+    return { ...ladder(wa, wb), from: [a.from, b.from], to: [a.to, b.to] };
+  } catch (e) { return { ok: false, error: String(e.message || e).slice(0, 300) }; }
+}
+
+/* aov.json: { [month]: { at, r } } per store (a side file), the last 13 months */
+let side = null;
+const file = () => side || (side = require('./sidefile').sideFile('aov.json'));
+
+module.exports = { file, monthsOf, lastClosed, QL, Q, GIFT, NOISE_SE, TOP, rowsOf, sideOf, splitBy, ladder, fetchWindow, compare };

@@ -25,3 +25,4 @@ One file per decision, Nygard format (`0000-template.md`). Number in order; neve
 | 0019 | A rough per-product figure while the brand group is blocked | Accepted |
 | 0020 | Stock alerts: one webhook per app, agency roles, routed by store id | Accepted |
 | 0021 | A rough range for a group blocked because the guess runs high | Accepted |
+| 0022 | AOV: why it moved, as a page inside Stock-out Watch | Accepted |

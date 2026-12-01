@@ -3,6 +3,14 @@
 User-facing changes, newest first. Semver: minor when a number's rule changes or a feature lands, patch for fixes. The version in `package.json` matches the top heading. Versions before 0.9.0 were reconstructed from `docs/DEVLOG.md` on 20 Nov 2026 (no tags existed); dates are the DEVLOG dates. Per DEVLOG, nothing from 0.6.0 on has been deployed yet. Since 1.0.0-rc.1, `/health`, `/status` and the page footer show the version and the build's commit (SW-056); `test/docs.test.js` checks the top heading matches `package.json`.
 
 
+## 4.15.0 · 2026-12-01 · AOV: why it moved
+
+- New page "AOV" (rail): one ended month against the month before. Headline: AOV now, the move in ₹ per order, and whether it is a real move or normal swing.
+- "What moved AOV": the move split exactly into which products orders had, what people paid per product, discounts, free gifts and custom items. Adds up to the headline to the rupee.
+- "Check first": up to 4 lines picked from the numbers (products whose share of orders or price per order moved most, the discount that changed, one-off big orders flagged as one-off, new vs returning).
+- Products that moved AOV most, then new vs returning, sales channel and offers (closed by default).
+- Reads Shopify's sales report (six reads a month, kept 12 hours). No stock-out number changes.
+
 ## 4.14.1 · 2026-11-30 · the fix list quotes the check's own numbers
 
 - "What the brand must fix" now takes its shares (stock log doesn't add up, stock doesn't go down when sold, keep selling at 0) from the stock-count check itself — the same months and each month's best-seller list — so the list and the check always agree (they could differ by 10 points before). API: `/api/brand` `gate.mix` = { best, other } → share of the check's ₹ by stock label.
