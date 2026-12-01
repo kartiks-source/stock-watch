@@ -1079,16 +1079,16 @@
   /* ---------- render + events ---------- */
   /* 1.4.0: the agency's pages first (public/brand.js): Brand report (home), Best sellers now, Ads; then Restock list
      (reorder), All products, Data. Overview and Stock-outs stay reachable by their links (#overview, #stockouts). */
-  const VIEWS = { ...(window.SW_BRAND ? SW_BRAND.views : {}), ...(AGENCY ? {} : { overview, reorder, stockouts }), products, data: dataView };   // 1.5.0: the brand owner's pages are off
+  const VIEWS = { ...(window.SW_BRAND ? SW_BRAND.views : {}), ...(window.SW_AOV ? SW_AOV.views : {}), ...(AGENCY ? {} : { overview, reorder, stockouts }), products, data: dataView };   // 1.5.0: the brand owner's pages are off
   const HOME = window.SW_BRAND ? 'brand' : 'overview';
-  const NO_PERIOD = new Set(['brand', 'best', 'ads']);   // 12 months / now: the period buttons don't apply
+  const NO_PERIOD = new Set(['brand', 'best', 'ads', 'aov']);   // 4.15.0: AOV has its own month   // 12 months / now: the period buttons don't apply
   function render() {
     if (!state.report) return;
     if (state.view === 'data' && viewOnly()) { state.view = HOME; history.replaceState(null, '', `#${HOME}`); }
     document.body.classList.toggle('no-period', NO_PERIOD.has(state.view));
     $$('#tabs a').forEach((a) => a.classList.toggle('on', a.dataset.view === state.view));
     $('#view').classList.toggle('calm', !render._animate); render._animate = false;   // bars animate when a page opens, not on every filter or keystroke
-    if (window.SW_BRAND) SW_BRAND.paintScope(state.view === 'data');
+    if (window.SW_BRAND) SW_BRAND.paintScope(state.view === 'data' || state.view === 'aov');   // 4.15.0: AOV is the whole shop
     $('#view').innerHTML = (VIEWS[state.view] || VIEWS[HOME])() + (viewOnly() ? '<form class="phone-only" method="post" action="/logout"><button class="btn ghost" type="submit">Sign out</button></form>' : '');
     if (narrow()) {   // M3: phones scroll the chips row sideways; keep the active chip in view (pure DOM: the page doesn't move)
       const on = $('.wrap > .toolbar .chips .on');
@@ -1346,6 +1346,7 @@
   /* 4.2.0: the agency's period buttons: This month · Last month · 30 days · 90 days · Custom (the owner's pages keep 7 / 14 / 30 / 60) */
   if (AGENCY && $('.top .range')) $('.top .range').innerHTML = '<button data-days="month" title="From the 1st of this month (store time)"><span class="wide-only">This </span>month</button><button data-days="last" title="The whole of last month (store time)">Last<span class="wide-only"> month</span></button><button data-days="30" aria-label="30 days">30<span class="wide-only"> days</span><span class="ph-d">d</span></button><button data-days="90" aria-label="90 days">90<span class="wide-only"> days</span><span class="ph-d">d</span></button><button data-days="custom" title="Pick your own dates, up to 90 days">Custom</button>';
   window.SW_BRAND?.init({ state, api, esc, inr, table, nameCell, saveCsv, copy, toast, render, reload: () => reloadReport({ keepBrand: true }).catch((e) => toast(e.message)), status, dateShort, dt, viewOnly, rate });   // 1.4.0 (brand.js)
+  window.SW_AOV?.init({ state, api, esc, render, dt });   // 4.15.0 (aov.js)
   window.SW_MONEY?.init({ state, api, toast, money, esc, inr, storeUrl, copy, viewOnly, dateShort, render, reload: reloadReport });   // Sprint 3 A-money (money.js)
   window.SW_ROLES?.start(state);   // land on the chosen role's home page (SW-020)
   load().catch((e) => { $('#view').innerHTML = `<p class="pad">Couldn’t load: ${esc(e.message)}</p>`; });
