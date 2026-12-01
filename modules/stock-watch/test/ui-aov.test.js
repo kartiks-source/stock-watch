@@ -124,3 +124,19 @@ test('Check first follows the move: on a rise with fewer orders, a product that 
     assert.match(down[1], /^1 one-off product \(under 5 orders\) is in the move/);
   } finally { await page.close(); }
 });
+
+test('AOV page: a product’s empty days sit on its row and in its Check first line; an unreliable count says so', opts, async () => {
+  const r = JSON.parse(JSON.stringify(REAL));
+  r.rows[0].out = { n: 3, partial: false, trust: true, a: { days: 31, all: 4, some: 0, off: 0, full: false }, b: { days: 30, all: 9, some: 2, off: 0, full: false } };
+  if (r.rows[1]) r.rows[1].out = { n: 1, partial: false, trust: false, a: { days: 31, all: 0, some: 0, off: 0, full: true }, b: { days: 30, all: 0, some: 0, off: 0, full: true } };
+  save(r);
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  try {
+    await page.goto(`${base}/?store=sammsara-demo#aov`); await page.waitForSelector('#aov-tabbody .aov-mv');
+    const rows = await page.$$eval('#aov-tabbody .aov-mv', (rs) => rs.map((x) => x.innerText.replace(/\s+/g, ' ')));
+    assert.match(rows[0], /out 9 of 30 days in Nov \(Oct: 4\)/);
+    if (r.rows[1]) assert.match(rows[1], /stock count not reliable/);
+    const chk = await page.innerText('#aov-check').catch(() => '');
+    if (/Fewer orders had/.test(chk)) assert.doesNotMatch(chk, /Check its stock, ads and page/, 'with a stock record the line says what the record shows');
+  } finally { await page.close(); }
+});

@@ -775,13 +775,15 @@ async function storeApi(req, res, url, role, id) {
   const truthData = () => truthOf(d, shopLinks());
   /** 4.11.0 (ADR-0021): /api/v1/brand without the brand page's rough range, wherever a row carries it (months, headline, products, Out now, gate) */
   const stripRough = (o) => (Array.isArray(o) ? o.map(stripRough) : o && typeof o === 'object' ? Object.fromEntries(Object.entries(o).filter(([k]) => k !== 'rough' && k !== 'roughLost').map(([k, v]) => [k, stripRough(v)])) : o);
-  if (p === '/api/brand' && req.method === 'GET') {
-    const body = cache.memo('brand', url.searchParams.get('full') === '1' ? 'full' : '', 60e3, () => {
+  /** the brand page's answer (kept 60 s), shared with the AOV page's stock days (4.17.0) */
+  const brandPayload = (key = '') => cache.memo('brand', key, 60e3, () => {
       const t = truthData(); if (!t.on) return brandBody();   // demo, Flow, Sheet, CSV
       const hs = t.ok ? health.summary(health.load(), t.rows, brandInputs(d).cat) : null;   // 4.9.0 (§36): the stock-data health check
       const al = t.ok ? stockAlerts.list(Date.now(), TZ.zoneOf(d.settings)) : null;   // 4.10.0 (§38): the Alerts list on Out now
       return { ...(al ? { alerts: al } : {}), ...(t.ok ? screen.brand(t, { today: dayOf(Date.now()), stockOf: (v) => { const q = d.shopify && d.shopify.lastQty && d.shopify.lastQty[v]; return Number.isFinite(q) ? q : null; }, waitingOf: (v) => { const c = d.catalog && d.catalog[v]; return c && !c.oversell ? +c.waiting || 0 : 0; }, moreOf: (v) => !!(d.catalog && d.catalog[v] && d.catalog[v].moreLocations) }) : { ok: true, ready: false, reason: t.reason }), ...(hs ? { health: hs, healthLine: health.line(hs) } : {}), basis: t.basis, year: year.summary(year.load()), store: here, generatedAt: Date.now(), app: version.current() };
     });
+  if (p === '/api/brand' && req.method === 'GET') {
+    const body = brandPayload(url.searchParams.get('full') === '1' ? 'full' : '');
     if (url.v1) return send(res, 200, { ...stripRough(body), rev: cache.rev() });   // 4.11.0 (ADR-0021): the rough range is the brand page's only
     return send(res, 200, { ...body, rev: cache.rev() });
   }
@@ -790,7 +792,16 @@ async function storeApi(req, res, url, role, id) {
   if (p === '/api/aov' && req.method === 'GET') {
     const last = aov.lastClosed(dayOf(Date.now())), m = url.searchParams.get('month') || last;
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(m) || m > last || m < aov.monthsOf(`${+last.slice(0, 4) - 1}-${last.slice(5)}`).b.key) return fail(res, 400, 'Pick one of the last 13 months that have ended');
-    return send(res, 200, { ok: true, last, month: m, aov: await aovFor(m, d) });
+    const r = { ...(await aovFor(m, d)) };   // a copy: the saved answer is shared
+    if (r && r.ok && d.source === 'live') {   // 4.17.0: each product's empty days that month and the month before, from our own stock record
+      try {
+        const b = brandPayload(), cv = (catalog.current(d.source, d.catalog) || {}).variants || {}, sizes = new Map();
+        for (const v of Object.values(cv)) if (v && v.productId != null && v.active !== false && v.tracked !== false) { const k = String(v.productId).replace(/^gid:\/\/shopify\/Product\//, ''); sizes.set(k, (sizes.get(k) || 0) + 1); }
+        const bs = b && b.gate && b.gate.now && b.gate.now.best, so = aov.stockOut(b && b.products, r.months, { from: b && b.home && b.home.stripFrom, sizes, brandSeen: bs && bs.seen != null ? bs.seen : 1 });
+        if (so.size) r.rows = r.rows.map((x) => (x.pid && so.has(x.pid) ? { ...x, out: so.get(x.pid) } : x));
+      } catch (e) { log.warn('aov stock days', { error: String(e.message || e).slice(0, 200) }); }
+    }
+    return send(res, 200, { ok: true, last, month: m, aov: r });
   }
   /** 1.4.6: the brand report's build (the parts of §4c, closed months as they closed) with every variant's days, shared by the
    *  brand report and the drawer, so both say the same money */

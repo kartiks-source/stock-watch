@@ -22,6 +22,30 @@
   const pc = (x) => `${x < 10 ? x.toFixed(1) : Math.round(x)}%`;
   const ords = (n) => `${inr.format(n)} order${n === 1 ? '' : 's'}`;
   const S = () => A.state;
+  const daysIn = (m) => new Date(Date.UTC(+m.slice(0, 4), +m.slice(5, 7), 0)).getUTCDate();
+  /* 4.17.0: a product's stock days from our own record (never in the ₹). o = { n, partial, trust, a, b }, a/b = { days, all, some, off, full } | null */
+  const sz = (o) => (o.partial ? 'selling sizes' : o.n > 1 ? 'sizes' : '');
+  const stockLine = (o, r) => {   // the product row's note
+    if (!o || !o.b) return '';
+    if (!o.trust) return ' · stock count not reliable';
+    const cur = mShort(r.months[1]), b = o.b, prev = o.a && o.a.all ? ` (${mShort(r.months[0])}: ${o.a.all})` : '';
+    if (b.all) return ` · <b class="oos" title="Every ${sz(o) || 'size'} empty all or part of the day">out ${b.all} of ${b.days} days in ${cur}${o.partial ? ' (selling sizes)' : ''}</b>${prev}`;
+    if (b.some) return ` · some sizes out ${b.some} days in ${cur}`;
+    if (b.full) return ` · in stock all ${cur}`;
+    if (b.off) return ` · off the website ${b.off} days in ${cur}`;
+    return '';
+  };
+  const stockAsk = (o, r) => {   // the Check first line's last sentence: what the record shows
+    const cur = mShort(r.months[1]), generic = ' Check its stock, ads and page.';
+    if (!o || !o.b) return generic;
+    if (!o.trust) return ' Its stock count isn’t reliable: check its stock by hand, then its ads and page.';
+    const b = o.b, prev = o.a && o.a.all ? ` (${mShort(r.months[0])}: ${o.a.all})` : '';
+    if (b.all) return ` ${o.partial ? 'Its selling sizes were' : 'It was'} out of stock all or part of ${b.all} of ${b.days} days in ${cur}${prev}.`;
+    if (b.some) return ` Some sizes were out ${b.some} days in ${cur}: check which, then its ads and page.`;
+    if (b.full) return ` It was in stock all of ${cur}: check its ads and page.`;
+    if (b.off) return ` It was off the website ${b.off} days in ${cur}.`;
+    return generic;
+  };
   const LOADING = '<p class="muted pad">Reading two months of sales from Shopify (about 20 seconds).</p>';
   const TABS = [['products', 'Products'], ['types', 'Product type'], ['who', 'New vs returning'], ['channel', 'Channel'], ['offers', 'Offers']];
 
@@ -54,9 +78,9 @@
       if (p.oneOff || !big(p.total)) continue;   // a product only counts when its own net goes with the move
       const share = `${pc(p.per100[0])} → ${pc(p.per100[1])} of orders`;
       if (big(p.reach)) {
-        const t = p.o[1] === 0 ? `${esc(p.k)}: ${ords(p.o[0])} in ${prev}, none in ${cur}. In stock? Still advertised?`
+        const t = p.o[1] === 0 ? `${esc(p.k)}: ${ords(p.o[0])} in ${prev}, none in ${cur}.${p.out ? stockAsk(p.out, r) : ' In stock? Still advertised?'}`
           : p.o[0] === 0 ? `${esc(p.k)} is new: ${ords(p.o[1])} at ${rsx(p.spend[1])} each.`
-          : down ? (p.o[1] < p.o[0] ? `Fewer orders had ${esc(p.k)}: ${inr.format(p.o[0])} → ${inr.format(p.o[1])} (${share}). Check its stock, ads and page.`
+          : down ? (p.o[1] < p.o[0] ? `Fewer orders had ${esc(p.k)}: ${inr.format(p.o[0])} → ${inr.format(p.o[1])} (${share}).${stockAsk(p.out, r)}`
             : `${esc(p.k)} didn’t keep up: ${inr.format(p.o[0])} → ${inr.format(p.o[1])} orders, but ${share}.`)
           : p.o[1] > p.o[0] ? `More orders had ${esc(p.k)}: ${inr.format(p.o[0])} → ${inr.format(p.o[1])} (${share}).`
           : `${esc(p.k)} held up: ${inr.format(p.o[0])} → ${inr.format(p.o[1])} orders, but ${share}.`;
@@ -138,7 +162,7 @@
     if (tab === 'products' || tab === 'types') {
       const src = tab === 'products' ? r.rows : (r.types || []);
       const offs = tab === 'products' ? src.filter((p) => p.oneOff) : [], keep = src.filter((p) => !offs.includes(p));
-      const items = keep.map((p) => [esc(p.k || (tab === 'types' ? 'No type set / custom items' : 'Custom items')), sub(p), p.total]);
+      const items = keep.map((p) => [esc(p.k || (tab === 'types' ? 'No type set / custom items' : 'Custom items')), sub(p) + (tab === 'products' ? stockLine(p.out, r) : ''), p.total]);
       if (offs.length) items.push([`${offs.length} one-off product${offs.length === 1 ? '' : 's'}`, 'under 5 orders in either month: single orders, not a trend', offs.reduce((t, p) => t + p.total, 0)]);
       const max = Math.max(...items.map((i) => Math.abs(i[2])), 1);
       const rest = tab === 'products' && r.rest && r.rest.n ? `<p class="muted small">${inr.format(r.rest.n)} other products: ${per(r.rest.reach + r.rest.spendFx)} together.</p>` : '';

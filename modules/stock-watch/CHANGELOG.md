@@ -3,6 +3,17 @@
 User-facing changes, newest first. Semver: minor when a number's rule changes or a feature lands, patch for fixes. The version in `package.json` matches the top heading. Versions before 0.9.0 were reconstructed from `docs/DEVLOG.md` on 20 Nov 2026 (no tags existed); dates are the DEVLOG dates. Per DEVLOG, nothing from 0.6.0 on has been deployed yet. Since 1.0.0-rc.1, `/health`, `/status` and the page footer show the version and the build's commit (SW-056); `test/docs.test.js` checks the top heading matches `package.json`.
 
 
+## 4.17.0 · 2026-12-01 · AOV: each product's empty days beside it
+
+- On the AOV page, each product row says what our stock record shows for that month:
+  - "out 9 of 30 days in Nov (Oct: 4)" when every size was empty for all or part of the day ("selling sizes" when other sizes never sold)
+  - "some sizes out 13 days in Nov"
+  - "in stock all Nov", only when some size was in stock every day
+  - "off the website N days"
+  - "stock count not reliable", when a size's count doesn't move with its sales, or when the brand's stock check sees under 20% of sales
+- The "Check first" lines use the same record. Instead of "check its stock, ads and page", they say "It was in stock all of Nov: check its ads and page." or "It was out of stock 9 of 30 days in Nov."
+- It's context only and never in the ₹ steps. Products are matched by Shopify product id (two products with the same name stay apart). Stores not pulled from Shopify don't show it.
+
 ## 4.16.2 · 2026-12-01 · Out now cards stay short on phones
 
 - On phones, the "website top-up" chip sits on the rank line, and "1 of 3 options" reads "1/3 options". A long product name no longer pushes an Out now card onto an extra line on the 1st–3rd of a month, when it also shows last month's empty days.

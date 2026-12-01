@@ -119,3 +119,31 @@ test('an order read cut off at the row limit gives no swing test and no draft li
   const r = AOV.ladder(a, b);
   assert.equal(r.noise, null); assert.equal(r.drafts, null); assert.deepEqual(r.capped, ['ord']);
 });
+
+test('stockOut: per-day strip; out = every listed size empty; in stock all month only when a size was in stock every day', () => {
+  /* strip from 2026-10-01: Oct 31 days then Nov 30 days. '-' not on sale, '0' empty, '1' part empty, '2' in stock */
+  const day = (oct, nov) => oct.padEnd(31, '2').slice(0, 31) + nov.padEnd(30, '2').slice(0, 30);
+  const v = (id, strip, extra = {}) => ({ productId: id, stockSeen: 'ok', seen: { seen: 10, of: 10 }, ...(strip ? { strip } : {}), ...extra });
+  const so = AOV.stockOut([
+    v('1', day('0', '0002')), v('1', day('', '1011')),          // Nov: days 1–3 both empty → 3 all; day 4 one empty → 1 some
+    v('2', day('', '')),                                          // in stock every day
+    v('3', null),                                                 // never empty: on sale or not, unknown → never "in stock all"
+    v('4', day('', '-'.repeat(30))),                              // off the website all Nov
+    v('5', day('', '0'), { seen: { seen: 1, of: 5 } }),           // its count moved on 1 of 5 pieces: not reliable
+  ], ['2026-10', '2026-11'], { from: '2026-10-01', sizes: new Map([['1', 3]]) });
+  assert.deepEqual(so.get('1').b, { days: 30, all: 3, some: 1, off: 0, full: false }, 'days 1–3 nothing in stock: not "in stock all"');
+  assert.equal(so.get('1').a.all, 0); assert.equal(so.get('1').a.some, 1); assert.equal(so.get('1').partial, true, '3 sizes in the catalog, 2 listed');
+  assert.equal(so.get('2').b.full, true); assert.equal(so.get('3').b.full, false); assert.equal(so.get('4').b.off, 30);
+  assert.equal(so.get('5').trust, false); assert.equal(so.get('1').trust, true);
+  assert.equal(AOV.stockOut([v('1', day('', ''))], ['2026-09', '2026-10'], { from: '2026-10-01' }).get('1').a, null, 'a month before the record: nothing');
+  assert.equal(AOV.stockOut([v('1', day('', ''))], ['2026-10', '2026-11'], { from: '2026-10-01', brandSeen: 0 }).get('1').trust, false, 'a brand whose stock check sees nothing');
+  assert.equal(AOV.stockOut(null, ['2026-10', '2026-11'], { from: '2026-10-01' }).size, 0);
+});
+
+test('ladder rows carry the Shopify product id; two products with one title stay two rows', () => {
+  const a = W('2026-10', { orders: 10, gross: 20000, disc: 0, prods: [] }), b = W('2026-11', { orders: 10, gross: 20000, disc: 0, prods: [] });
+  a.prod = [{ product_id: 'gid://shopify/Product/11', product_title: 'Rug', orders: 5, gross_sales: 10000, discounts: 0 }, { product_id: '12', product_title: 'Rug', orders: 5, gross_sales: 10000, discounts: 0 }];
+  b.prod = [{ product_id: '11', product_title: 'Rug', orders: 8, gross_sales: 16000, discounts: 0 }, { product_id: '12', product_title: 'Rug', orders: 2, gross_sales: 4000, discounts: 0 }];
+  const r = AOV.ladder(a, b);
+  assert.deepEqual(r.rows.map((x) => x.pid).sort(), ['11', '12']); close(r.gap, 0, 'gap');
+});

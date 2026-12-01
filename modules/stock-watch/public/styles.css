@@ -1476,6 +1476,7 @@ details.fixes-d { margin: 8px 0 0; } details.fixes-d > summary { min-height: 40p
 #aov-ladder .neg, #aov-movers .neg, #aov-check .neg { color: var(--lost); white-space: nowrap; } #aov-ladder .pos, #aov-movers .pos, #aov-check .pos { color: var(--ink); white-space: nowrap; }
 .aov-hero .nw { white-space: nowrap; }
 #aov-how > summary { min-height: 32px; display: flex; align-items: center; }
+.aov-mv .pn small .oos { color: var(--lost); font-weight: 600; }
 @media (max-width: 1100px) { .aov-hero { grid-template-columns: 1fr 1fr; } .aov-hero .hl { grid-column: 1 / -1; } .aov-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } .aov-grid { grid-template-columns: 1fr; } }
 @media (max-width: 640px) {
   .aov-hero { grid-template-columns: 1fr; gap: 14px; }
