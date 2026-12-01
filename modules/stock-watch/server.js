@@ -463,12 +463,12 @@ const aovRuns = new Map(), AOV_TTL = 12 * 3600e3;
 const aovFile = () => aov.file();
 function aovFor(m, d) {
   const saved = (aovFile().read() || {})[m];
-  if (saved && (Date.now() - saved.at < AOV_TTL || d.source !== 'live')) return Promise.resolve({ ...saved.r, at: saved.at });
+  if (saved && (saved.v === aov.VERSION || d.source !== 'live') && (Date.now() - saved.at < AOV_TTL || d.source !== 'live')) return Promise.resolve({ ...saved.r, at: saved.at });   // 4.16.1: an answer saved by an older engine is read again
   if (d.source !== 'live' || !keys.status().source) return Promise.resolve({ ok: false, reason: 'no-shopify' });
   const k = `${scope.id()}|${m}`;
   if (aovRuns.has(k)) return aovRuns.get(k);
   const run = aov.compare(shopify.gql, m).then((r) => {
-    if (r.ok && !readOnly()) { const all = aovFile().read() || {}; all[m] = { at: Date.now(), r }; for (const x of Object.keys(all).sort().slice(0, -13)) delete all[x]; aovFile().write(all); }
+    if (r.ok && !readOnly()) { const all = aovFile().read() || {}; all[m] = { v: aov.VERSION, at: Date.now(), r }; for (const x of Object.keys(all).sort().slice(0, -13)) delete all[x]; aovFile().write(all); }
     return { ...r, at: Date.now() };
   }).finally(() => aovRuns.delete(k));
   aovRuns.set(k, run);

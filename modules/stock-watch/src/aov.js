@@ -32,6 +32,7 @@
  *   compare(q, month)          both months → ladder (never throws: { ok: false, error })
  */
 const QL_VERSION = '2025-10';
+const VERSION = 2;          // bumped when the answer's shape changes: answers saved under an older one are read again
 const Q = 'query Aov($q: String!) { shopifyqlQuery(query: $q) { tableData { columns { name } rows } parseErrors } }';
 const GIFT = 0.95;          // discount ≥ 95% of a product's gross in a month = given away free
 const NOISE_SE = 2;         // a move beyond 2 standard errors of the difference is "real"
@@ -198,4 +199,4 @@ async function compare(q, month) {
 let side = null;
 const file = () => side || (side = require('./sidefile').sideFile('aov.json'));
 
-module.exports = { file, groupShift, bucketsOf, monthsOf, lastClosed, QL, Q, GIFT, NOISE_SE, TOP, rowsOf, sideOf, splitBy, ladder, fetchWindow, compare };
+module.exports = { VERSION, file, groupShift, bucketsOf, monthsOf, lastClosed, QL, Q, GIFT, NOISE_SE, TOP, rowsOf, sideOf, splitBy, ladder, fetchWindow, compare };

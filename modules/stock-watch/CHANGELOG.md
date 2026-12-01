@@ -3,6 +3,10 @@
 User-facing changes, newest first. Semver: minor when a number's rule changes or a feature lands, patch for fixes. The version in `package.json` matches the top heading. Versions before 0.9.0 were reconstructed from `docs/DEVLOG.md` on 20 Nov 2026 (no tags existed); dates are the DEVLOG dates. Per DEVLOG, nothing from 0.6.0 on has been deployed yet. Since 1.0.0-rc.1, `/health`, `/status` and the page footer show the version and the build's commit (SW-056); `test/docs.test.js` checks the top heading matches `package.json`.
 
 
+## 4.16.1 · 2026-12-01 · AOV answers saved by 4.15 are read again
+
+- A month's AOV saved before 4.16 is read from Shopify again on first open, so the charts, KPI cards and Product type tab show straight away (not after 12 hours).
+
 ## 4.16.0 · 2026-12-01 · AOV page: everything open, charts and tabs
 
 - The AOV page opens fully, with nothing in a dropdown except "How it's counted". The top card shows last month's AOV → this month's in large type, the move in ₹ and %, and whether it's a real move or within the usual swing.
