@@ -1318,3 +1318,31 @@ Screens and API only; the money rule (RULE.md, `src/model.js`) and every month's
 - **Reads:** seven ShopifyQL reads per month (`tot` with average_order_value, `prod` by product_title, `ord` by order_id + sales_channel + day, `chan`, `who`, `offer`, `type` by product_type). Orders are grouped with their day, so a later edit on another day is its own row with no order and stays out of the order values. Kept 12 h in aov.json per store and month (last 13 months); a failed read is not kept and the page offers "Try again".
 - **Stock days beside a product (4.17):** products are keyed by Shopify product id (`prod` groups by product_id, product_title). `/api/aov` adds rows[].out from the brand page's products (one per variant that sold or was ever empty) and their daily strip from home.stripFrom ('-' not on sale, '0' empty, '1' part empty, '2' in stock; no strip = never empty, on sale unknown). Per month: all = days every listed size was empty all or part of the day; some = some not all; full = some size in stock all day on every day (only then "in stock all Mon"); off = no listed size on sale; nothing for a month before the record. trust = every listed size stockSeen 'ok' with its count moving on ≥ half its pieces sold, and the brand's check seeing ≥ 20% of best-seller sales (else "stock count not reliable", no number). Catalog sizes beyond the listed ones → "selling sizes". Row: "out N of D days in Mon (Prev: M)" / "some sizes out N days" / "in stock all Mon" / "off the website N days". Check first ends with what the record shows. Context only, never a ₹ step; live Shopify stores; computed per request.
 - **Never:** "caused" or "explains"; stock-outs as an AOV term; made-up premiums for channels or new buyers.
+
+## 41. 4.18: Lab, prototypes for the agency (`src/lab.js`, `public/lab.js`)
+
+- **Reads (ShopifyQL, store time, read-only; kept 3–30 min per store and day):**
+  - today, yesterday and the same weekday last week by minute;
+  - 14 days by hour;
+  - 180 days by day (month);
+  - 28 days by day and by discount name;
+  - order counts and up to 5,000 open unshipped orders (number, date, total, gateway, assigned location only).
+- **Today:** orders and sales (gross − discounts) up to this minute vs yesterday and last week at the same minute.
+  - **Landing** = so far ÷ the median share of the day done by now over the last 14 days; range p20–p80. Only once that share is ≥ 0.3 (back-tested over 91 days: at 03:00 the guess was off 41–88%, by 14:00 13–25%).
+  - **Board red** only when the high end lands below yesterday's whole day (with ≥ 10 orders).
+  - **Quiet-hour alarm:** an ended hour with 0 orders where the 14-day median is ≥ 3.
+  - **Checkout alarm and checkout rate:** only when Shopify's completed-checkout count saw ≥ half of yesterday's orders (Shiprocket/Fastrr-style checkouts don't count there). The alarm itself: ≥ 50 visits, 0 checkouts, and yesterday that hour ≥ 3.
+  - Visits and checkout rate count finished hours only.
+- **Month:**
+  - Each day left = median of the same weekday in the 4 weeks before × level (mean of 7 days ÷ mean of 28, held to 0.7–1.3). Today counts at least what it sold.
+  - The point is multiplied by the median actual ÷ forecast of past replays (from as-of days with ±5 days left whose month has ended, up to 120 days back; no replay uses later data).
+  - Range: the replays' p20–p80 from the 8th on, labelled with how many past months it rests on. Before the 8th, a plain ±30% (back-test Sep–Nov: replay ranges on the 2nd caught the month 2 times in 9).
+- **Discounts:**
+  - Free gifts = an offer at ≥ 99% off on its lines that day. Their MRP is taken out of both gross and discount; the rest is "price discounts".
+  - Per offer: orders, share of all orders, new-buyer share. ₹ off on its orders overlaps across offers (said on screen).
+  - Names used by one order (3+ such) are one row.
+  - "Jump" = this week's orders a day ≥ 2× the 3 weeks before, with 14+ this week.
+- **Unshipped:**
+  - Gate = share of orders placed 7–30 days ago marked shipped. Under 50%: not tracked (a sentence). Under 95%: only the last 7 days count as waiting. Otherwise 14 days.
+  - Older orders are counted apart as "stuck or not marked: ask the brand".
+  - Ages: <24 h, 24–48, 48–96, 96 h+. COD from the payment gateway name.

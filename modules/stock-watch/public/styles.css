@@ -1488,3 +1488,48 @@ details.fixes-d { margin: 8px 0 0; } details.fixes-d > summary { min-height: 40p
   .aov-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -12px; padding: 0 12px; }
   .aov-tabs button { flex: 0 0 auto; }
 }
+
+/* 4.18.0 (§41): the Lab page. Brand blue = today, grey = yesterday, a dash = the usual hour; red only for a drop or a late order. */
+.lab-tabs { margin: 4px 0 2px; }
+.lab-note { margin: 0; padding: 10px 14px; border-radius: var(--r); background: var(--brand-wash2); border: 1px solid var(--line); font-size: 13.5px; }
+.lab-k { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.lb-panel { padding: 0; } .lb-panel > .small { padding: 0 16px 12px; margin: 0; }
+.lb-scroll { overflow-x: auto; }
+.lb-t { width: 100%; border-collapse: collapse; font-size: 13px; }
+.lb-t th { position: static; cursor: default; background: none; text-align: left; font-weight: 600; color: var(--soft); font-size: 12px; padding: 10px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.lb-t td { padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.lb-t td b { display: block; font-weight: 600; white-space: nowrap; }
+.lb-t td small { display: block; color: var(--soft); font-size: 12px; margin-top: 2px; }
+.lb-t tr[data-labstore] { cursor: pointer; } .lb-t tr[data-labstore]:hover td { background: var(--brand-wash2); }
+.lb-t .r { text-align: right; } .lb-b { font-weight: 600; min-width: 120px; }
+.lb-al { font-weight: 400; font-size: 12px; color: var(--lost); margin-top: 4px; }
+#view .lab-k .neg, #view .lb-t .neg, .lu-r .neg { color: var(--lost); }
+.lab-k small { white-space: normal; }
+.lh { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); gap: 3px; height: 170px; align-items: end; }
+.lh-c { display: flex; flex-direction: column; height: 100%; align-items: center; gap: 3px; min-width: 0; }
+.lh-b { position: relative; flex: 1; width: 100%; display: flex; align-items: flex-end; justify-content: center; gap: 1px; border-bottom: 1px solid var(--line-2); }
+.lh-b i { display: block; width: 45%; border-radius: 2px 2px 0 0; min-height: 0; }
+.lh-b .b-t { background: var(--brand); } .lh-b .b-y { background: #A3ACBA; }
+.lh-b em { position: absolute; left: 10%; right: 10%; height: 0; border-top: 2px dashed var(--ink-2); }
+.lh-fut .b-t { display: none; }
+.lh-c span { font-size: 11px; color: var(--faint); height: 13px; }
+.lab-k + .panel .lg, .panel-head .lg { font-size: 12px; color: var(--soft); display: inline-flex; gap: 4px; align-items: center; }
+.panel-head .lg i { display: inline-block; width: 12px; height: 8px; border-radius: 2px; margin-left: 8px; }
+.panel-head .lg .l-cur { background: var(--brand); } .panel-head .lg .l-pre { background: #A3ACBA; } .panel-head .lg .l-us { height: 0; border-top: 2px dashed var(--ink-2); }
+.lab-al { margin: 0; padding-left: 18px; font-size: 13.5px; line-height: 1.5; }
+.ld { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 3px; height: 120px; align-items: end; border-bottom: 1px solid var(--line-2); }
+.ld-c { height: 100%; display: flex; align-items: flex-end; } .ld-c i { display: block; width: 100%; background: var(--brand); border-radius: 2px 2px 0 0; }
+.lu-r { display: grid; grid-template-columns: 90px minmax(0, 1fr) 50px 90px; gap: 10px; align-items: center; min-height: 32px; font-size: 13px; }
+.lu-b { height: 10px; background: var(--line); border-radius: 4px; overflow: hidden; } .lu-b i { display: block; height: 100%; background: var(--ink-2); } .lu-b i.neg { background: var(--lost); }
+.lu-r b { text-align: right; } .lu-r small { font-size: 12px; }
+@media (max-width: 1100px) { .lab-k { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 640px) {
+  .lab-k { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .lb-board thead { display: none; } .lb-board, .lb-board tbody, .lb-board tr, .lb-board td { display: block; width: 100%; }
+  .lb-board tr { border-bottom: 1px solid var(--line); padding: 8px 0; } .lb-board td { border: 0; padding: 4px 12px; }
+  .lb-board td:not(.lb-b)::before { display: block; font-size: 11px; color: var(--faint); }
+  .lb-board td:nth-child(2)::before { content: "Today so far"; } .lb-board td:nth-child(3)::before { content: "Today lands"; } .lb-board td:nth-child(4)::before { content: "Month lands (sales)"; }
+  .lb-board td:nth-child(5)::before { content: "Discounts, 7 days"; } .lb-board td:nth-child(6)::before { content: "Best sellers out: missed"; }
+  .lh { gap: 1px; height: 140px; } .lh-c span { font-size: 11px; }
+  .lu-r { grid-template-columns: 70px minmax(0, 1fr) 40px 70px; }
+}

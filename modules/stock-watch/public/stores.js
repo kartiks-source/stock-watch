@@ -134,5 +134,5 @@
   /** app.js: the name changed under Data & settings → show it without a reload. */
   function rename(name) { const c = current(); if (c && name && c.name !== name) { c.name = name; render(); } }
 
-  root.SW_STORES = { url, ready, current: () => id, name: () => (current() ? current().name : ''), list: () => list.slice(), rename, valid };
+  root.SW_STORES = { url, ready, current: () => id, name: () => (current() ? current().name : ''), list: () => list.slice(), rename, valid, pick: choose };   // 4.18.0: pick = the Lab board opening a brand
 })(window);

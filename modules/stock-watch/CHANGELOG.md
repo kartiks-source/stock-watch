@@ -3,6 +3,23 @@
 User-facing changes, newest first. Semver: minor when a number's rule changes or a feature lands, patch for fixes. The version in `package.json` matches the top heading. Versions before 0.9.0 were reconstructed from `docs/DEVLOG.md` on 20 Nov 2026 (no tags existed); dates are the DEVLOG dates. Per DEVLOG, nothing from 0.6.0 on has been deployed yet. Since 1.0.0-rc.1, `/health`, `/status` and the page footer show the version and the build's commit (SW-056); `test/docs.test.js` checks the top heading matches `package.json`.
 
 
+## 4.18.0 · 2026-12-02 · Lab: prototypes for the agency (all brands, today, discounts, unshipped)
+
+- New rail item **Lab**, holding read-only prototypes built from the TAOS salvage plan. It has four tabs:
+  - **All brands:** one row per brand, filled brand by brand. Each row shows:
+    - today vs yesterday at the same minute;
+    - where today lands, shown only once ~30% of a usual day is done; red only when even the high end is below yesterday;
+    - where the month lands, from the same weekday's sales, corrected by how the rule did on past months; a plain ±30% band before the 8th;
+    - price discounts as a % of gross, with free gifts at MRP shown apart;
+    - best sellers' money missed from Stock-out Watch.
+  - **Today:** orders each hour against yesterday and the usual hour. Alarms fire for a quiet hour, and for a broken checkout when Shopify sees that brand's checkout.
+  - **Discounts:** 28 days of price-discount share. Each offer shows its orders, new-buyer share and this week vs before. Offers' ₹ overlap, and the page says so.
+  - **Unshipped:** waiting orders by age, ₹ and COD.
+    - A brand that marks under half its shipments in Shopify gets a sentence instead of a list.
+    - Under 95% marked, only the last 7 days count.
+    - Orders 14+ days old are set apart as "stuck or not marked: ask the brand".
+- Nothing is written to Shopify. No customer data is read for Unshipped (order number, date, total, payment type, location only).
+
 ## 4.17.0 · 2026-12-01 · AOV: each product's empty days beside it
 
 - On the AOV page, each product row says what our stock record shows for that month:
