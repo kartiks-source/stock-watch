@@ -25,7 +25,8 @@ const rows = require('./src/rows');
 const demo = require('./src/demo');
 const keys = require('./src/keys');
 const aov = require('./src/aov');   // 4.15.0 (§40): why AOV moved
-const lab = require('./src/lab');   // 4.18.0 (§41): the Lab page (prototypes)
+const customers = require('./src/customers');   // 4.19.0 (§42): do new buyers come back
+const custRuns = new Map();   // store|day → the running read
 const alert = require('./src/alert');
 const shopify = require('./src/shopify');
 const backup = require('./src/backup');
@@ -458,15 +459,6 @@ function shopifyStatus(id = scope.id()) {
     backfilled: !!st.ordersCursor, scopes: shopify.SCOPES, apiVersion: shopify.API_VERSION, writeScopes: st.writeScopes || [], history: st.history || null, priceBasis: st.priceBasis || null, orderFields: st.orderFields || null,
     weekSales: st.weekSales ? (({ by: _by, ...w }) => w)(st.weekSales) : null, year: year.summary(year.load()) };   // 1.3.0: summary only, not the per-variant table
 }
-/** 4.18.0 (§41): Lab answers kept per store for a few minutes; one run at a time per key; a failure is not kept. */
-const labCache = new Map();
-function labMemo(key, ttl, fn) {
-  const hit = labCache.get(key);
-  if (hit && (hit.p || Date.now() - hit.at < ttl)) return hit.p || Promise.resolve(hit.v);
-  const p = Promise.resolve().then(fn).then((v) => { labCache.set(key, { at: Date.now(), v }); return v; }, (e) => { labCache.delete(key); throw e; });
-  labCache.set(key, { p });
-  return p;
-}
 /** 4.15.0 (§40): the AOV comparison for a month: aov.json when fresh (12 h), else six reads per month; one run at a time per store+month.
  *  A store not pulled from Shopify answers { ok: false, reason: 'no-shopify' } (a saved answer still shows: tests and demos). */
 const aovRuns = new Map(), AOV_TTL = 12 * 3600e3;
@@ -809,36 +801,32 @@ async function storeApi(req, res, url, role, id) {
         for (const v of Object.values(cv)) if (v && v.productId != null && v.active !== false && v.tracked !== false) { const k = String(v.productId).replace(/^gid:\/\/shopify\/Product\//, ''); sizes.set(k, (sizes.get(k) || 0) + 1); }
         const bs = b && b.gate && b.gate.now && b.gate.now.best, so = aov.stockOut(b && b.products, r.months, { from: b && b.home && b.home.stripFrom, sizes, brandSeen: bs && bs.seen != null ? bs.seen : 1 });
         if (so.size) r.rows = r.rows.map((x) => (x.pid && so.has(x.pid) ? { ...x, out: so.get(x.pid) } : x));
+        /* 4.19.0: each product's photo, from the brand answer */
+        const pics = new Map(); for (const v of (b && b.products) || []) { const k = v && v.productId != null ? String(v.productId) : null; if (k && v.image && !pics.has(k)) pics.set(k, v.image); }
+        if (pics.size) r.rows = r.rows.map((x) => (x.pid && pics.has(x.pid) && !x.image ? { ...x, image: pics.get(x.pid) } : x));
       } catch (e) { log.warn('aov stock days', { error: String(e.message || e).slice(0, 200) }); }
     }
     return send(res, 200, { ok: true, last, month: m, aov: r });
   }
-  /** 4.18.0 (LOGIC §41, prototypes): the Lab page. One store per call (?store=), read-only ShopifyQL, kept a few minutes. */
-  if (p.startsWith('/api/lab/') && req.method === 'GET') {
-    const what = p.slice('/api/lab/'.length), fx = lab._fixture && lab._fixture[here.id];   // tests and screenshots: a saved answer per store
-    if (fx) return fx[what] ? send(res, 200, { ok: true, store: { id: here.id, name: here.name }, ...fx[what] }) : fail(res, 404, 'Unknown Lab read');
-    if (d.source !== 'live' || !keys.status().source) return send(res, 200, { ok: true, store: { id: here.id, name: here.name }, reason: 'no-shopify' });
-    const zone = TZ.zoneOf(d.settings);
-    const get = (name, ttl, fn) => labMemo(`${here.id}|${name}`, ttl, fn);
-    try {
-      if (what === 'today') return send(res, 200, { ok: true, store: { id: here.id, name: here.name }, today: await get('today', 3 * 60e3, () => lab.today(shopify.gql, { zone })) });
-      if (what === 'discounts') return send(res, 200, { ok: true, store: { id: here.id, name: here.name }, discounts: await get(`disc|${TZ.dayKey(Date.now(), zone)}`, 30 * 60e3, () => lab.discountWatch(shopify.gql, { zone })) });
-      if (what === 'unshipped') return send(res, 200, { ok: true, store: { id: here.id, name: here.name }, unshipped: await get('unsh', 10 * 60e3, () => lab.unshippedWatch(shopify.gql, { zone })) });
-      if (what === 'row') {
-        const t = await get('today', 3 * 60e3, () => lab.today(shopify.gql, { zone }));
-        const dayKey = TZ.dayKey(Date.now(), zone), m = await get(`month|${dayKey}`, 15 * 60e3, () => lab.monthWatch(shopify.gql, { zone, todaySoFar: t.so.net }));
-        const dc = await get(`disc|${dayKey}`, 30 * 60e3, () => lab.discountWatch(shopify.gql, { zone }));
-        let out = null;
-        try {
-          const b = brandPayload(), ms = (b && b.months) || [], cur = ms[ms.length - 1], prev = ms[ms.length - 2];
-          const one = (x) => (x ? { key: x.key, closed: !!x.closed, lost: x.best ? x.best.lost : null, low: x.best ? x.best.low : null, high: x.best ? x.best.high : null, out: x.best ? x.best.out : null } : null);
-          out = { cur: one(cur), prev: one(prev) };
-        } catch { out = null; }
-        return send(res, 200, { ok: true, store: { id: here.id, name: here.name }, today: { so: t.so, yday: t.yday, lastWk: t.lastWk, ydayFull: t.ydayFull, landing: t.landing, alarms: t.alarms, now: t.now },
-          month: m, discounts: { share: dc.share, off: dc.off, gifts: dc.gifts, jumps: dc.rows.filter((r) => r.jump).map((r) => r.name) }, stockouts: out });
-      }
-    } catch (e) { return send(res, 200, { ok: true, store: { id: here.id, name: here.name }, error: String(e.message || e).slice(0, 300) }); }
-    return fail(res, 404, 'Unknown Lab read');
+  /** 4.19.0 (LOGIC §42, ADR-0023): Customers. 15 months of ShopifyQL by customer id, worked out once a store day and kept in
+   *  customers.json; while it is being read the page polls (running:true). Product pictures come from our own catalog. */
+  if (p === '/api/customers' && req.method === 'GET') {
+    const fx = customers._fixture && customers._fixture[here.id];   // tests and screenshots: a saved answer per store
+    const day = TZ.dayKey(Date.now(), TZ.zoneOf(d.settings));
+    const withPics = (r) => {
+      if (!r || !r.ok || !Array.isArray(r.products)) return r;
+      const pics = new Map(); try { for (const v of ((brandPayload() || {}).products || [])) { const k = v && v.productId != null ? String(v.productId) : null; if (k && v.image && !pics.has(k)) pics.set(k, v.image); } } catch { /* no brand answer yet */ }
+      return { ...r, products: r.products.map((x) => ({ ...x, image: (x.pid && pics.get(x.pid)) || x.image || null })) };
+    };
+    if (fx) return send(res, 200, { ok: true, day, customers: withPics(fx) });
+    const saved = customers.file().read() || {};
+    if (saved.v === customers.VERSION && saved.day === day && saved.r) return send(res, 200, { ok: true, day, customers: withPics(saved.r) });
+    if (d.source !== 'live' || !keys.status().source) return send(res, 200, { ok: true, day, customers: { ok: false, reason: 'no-shopify' } });
+    const k = `${here.id}|${day}`;
+    if (!custRuns.has(k)) custRuns.set(k, customers.run(shopify.gql, { today: day }).then((r) => { if (r.ok && !readOnly()) customers.file().write({ v: customers.VERSION, day, r }); return r; }).finally(() => setTimeout(() => custRuns.delete(k), 5000)));
+    const r = await Promise.race([custRuns.get(k), new Promise((ok) => setTimeout(() => ok(null), 20000))]);
+    if (!r) return send(res, 200, { ok: true, day, running: true, customers: saved.r ? withPics(saved.r) : null });
+    return send(res, 200, { ok: true, day, customers: withPics(r) });
   }
   /** 1.4.6: the brand report's build (the parts of §4c, closed months as they closed) with every variant's days, shared by the
    *  brand report and the drawer, so both say the same money */

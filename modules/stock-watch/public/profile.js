@@ -310,7 +310,8 @@
     const hits = st.map(([k, v, u, mvv], i) => { const f = cal[i] ? cal[i][1] : 1; const tip = [dayY(k), `${inr.format(Math.max(0, v))} in stock at the day’s end${v < 0 ? ` (${v}: oversold)` : ''}`, `${inr.format(u || 0)} sold that day`, mvv > 0 ? `Restocked: stock up ${inr.format(mvv)} that day` : '', f >= 1 ? 'Could be bought all day' : f > 0 ? 'Ran out or came back that day' : 'Out of stock all day'].filter(Boolean).join('\n');
       return `<rect class="hit tipg" x="${x(i) - cw / 2}" y="${T}" width="${cw + 0.3}" height="${H - T - B}" data-tip="${esc(tip)}"/>`; }).join('');
     const rs2 = prof.restocks.map(([k, q]) => (idx.has(k) ? `<g><path class="rmark" d="M${x(idx.get(k))},${T - 2} l-4,-7 h8 z"/>${big.has(k) && W > 420 ? `<text class="rlab" x="${Math.min(W - R - 14, Math.max(L + 10, x(idx.get(k))))}" y="${T - 10}" text-anchor="middle">+${inr.format(q)}</text>` : ''}</g>` : '')).join('');
-    const ticks = st.map(([k], i) => (k.slice(8) === '01' ? `<text x="${x(i)}" y="${H - 6}" text-anchor="middle">${mShort(k.slice(0, 7))}</text>` : '')).join('');
+    /* 4.19.0: a month that starts on the chart's first or last day is anchored inward, so its label stays inside */
+    const ticks = st.map(([k], i) => (k.slice(8) === '01' ? `<text x="${x(i)}" y="${H - 6}" text-anchor="${x(i) > W - R - 14 ? 'end' : x(i) < L + 14 ? 'start' : 'middle'}">${mShort(k.slice(0, 7))}</text>` : '')).join('');
     return `<svg class="pchart" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Stock at each day's end">${shade}${grid.join('')}<polyline class="stl" points="${pts}"/>${rs2}${ticks}${hits}</svg>`;
   }
   const DRAW = { months: monthsChart, price: priceChart, stock: stockChart };

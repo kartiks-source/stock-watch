@@ -3,6 +3,17 @@
 User-facing changes, newest first. Semver: minor when a number's rule changes or a feature lands, patch for fixes. The version in `package.json` matches the top heading. Versions before 0.9.0 were reconstructed from `docs/DEVLOG.md` on 20 Nov 2026 (no tags existed); dates are the DEVLOG dates. Per DEVLOG, nothing from 0.6.0 on has been deployed yet. Since 1.0.0-rc.1, `/health`, `/status` and the page footer show the version and the build's commit (SW-056); `test/docs.test.js` checks the top heading matches `package.json`.
 
 
+## 4.19.0 · 2026-12-02 · Customers: who comes back; AOV page rebuilt; Lab removed
+
+- New rail item **Customers: who comes back**, for setting what an ad may pay to win a buyer:
+  - the share of new buyers who order again within 90 days, with a come-back curve to a year;
+  - first order + repeat orders = sales per new buyer in 90 days, and what that means for ads ("Judge ad spend on the first order" when repeats add under 15%);
+  - by month of first order: share back within 30 days to a year, and ₹ per buyer;
+  - whether the first product matters, called out only when it survives a many-products test (on today's brands, none does).
+  - A cancelled-and-placed-again first order is not a come-back. Under 30 buyers followed for 90 days: "Too early to tell". Sales, not profit.
+- **AOV page rebuilt** after the design review: the month's AOV and one plain sentence (real move or the usual swing), the sales line, the order-size bars; "Where the ₹X went" in plain words, red only for what pushed a real move; up to 3 "Check first" lines that each end in what to do; up to 8 products with photo, orders, ₹ each and a stock chip. A calm month shows no red and points to orders instead. The 7-day chart, the KPI tiles and the five tabs are gone.
+- **Lab removed** (the 4.18 prototypes).
+
 ## 4.18.0 · 2026-12-02 · Lab: prototypes for the agency (all brands, today, discounts, unshipped)
 
 - New rail item **Lab**, holding read-only prototypes built from the TAOS salvage plan. It has four tabs:

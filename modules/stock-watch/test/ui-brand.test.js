@@ -42,7 +42,7 @@ const sideways = (pg) => pg.evaluate(() => document.documentElement.scrollWidth 
 test('1440: the Brand report is home, month first: bar, headline, three tiles, the list adds up, Past months, the 12 months, CSV', opts, async () => {
   const pg = await open(1440, 900, '/?store=sammsara-demo', '#view .brand-h h1');
   assert.equal(await pg.getAttribute('#tabs a.on', 'data-view'), 'brand');
-  assert.deepEqual(await pg.$$eval('#tabs a .rl', (a) => a.map((x) => x.textContent)), ['Brand report', 'Out now', 'Ads: push / pause', 'Restock list', 'All products', 'AOV: why it moved', 'Lab: all brands']);
+  assert.deepEqual(await pg.$$eval('#tabs a .rl', (a) => a.map((x) => x.textContent)), ['Brand report', 'Out now', 'Ads: push / pause', 'Restock list', 'All products', 'AOV: why it moved', 'Customers: who comes back']);
   const j = await (await fetch(`${base}/api/brand?store=sammsara-demo`)).json(), ms = j.months.filter((m) => m.days), cur = ms.find((m) => m.key === j.home.defaultMonth);
   assert.equal(await pg.getAttribute('.scope button.on', 'data-scope'), 'best', 'Best sellers by default');
   assert.match(await pg.textContent('#mname'), cur.closed ? /^\w+ \d{4}$/ : /^\w+ \d{4} · so far, 1–\d+ \w{3}$/);
@@ -142,7 +142,7 @@ test('product cell: picture left (lazy, alt = name), code, Open in Shopify / Vie
 
 test('390: Brand report, Best sellers now and Ads usable on a phone, no sideways scroll; short rail names; 44 px links', opts, async () => {
   const pg = await open(390, 844, '/?store=sammsara-demo#brand', '#view .brand-h h1');
-  assert.deepEqual(await pg.$$eval('#tabs a .rs', (a) => a.filter((x) => getComputedStyle(x).display !== 'none').map((x) => x.textContent)), ['Report', 'Out now', 'Ads', 'Restock', 'Products', 'AOV', 'Lab']);
+  assert.deepEqual(await pg.$$eval('#tabs a .rs', (a) => a.filter((x) => getComputedStyle(x).display !== 'none').map((x) => x.textContent)), ['Report', 'Out now', 'Ads', 'Restock', 'Products', 'AOV', 'Customers']);
   assert.equal(await sideways(pg), 0, 'brand');
   /* 4.2.0: the month bar sticks; four small tiles, two by two (4.6.0); rows are two-line cards with the day strip full width; Past months = Month, %, Missed */
   const lay = await pg.evaluate(async () => {

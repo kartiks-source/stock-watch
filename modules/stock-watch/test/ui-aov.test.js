@@ -1,5 +1,5 @@
 'use strict';
-/* 4.15.0 (§40, docs/UI-CHECK.md): the AOV page in a real browser at 390 and 1440, a real move and a normal swing.
+/* 4.15.0 / 4.19.0 (§40, docs/UI-CHECK.md): the AOV page in a real browser at 390 and 1440, a real move, a normal swing and a rise.
    4.16.0 layout (everything open): no sideways scroll, the before → after AOV on one line and visible without scrolling,
    nothing folded but "How it's counted", every tab fills with rows, the bridge adds up, no NaN; plus
    text ≥ 11 px, tap targets ≥ 32 px, the ladder visible above the fold on a phone, ladder adds up to the headline. */
@@ -68,23 +68,29 @@ for (const [label, fx] of [['real move', REAL], ['normal swing', FLAT], ['real r
       const page = await browser.newPage({ viewport: { width: w, height: h } });
       try {
         await page.goto(`${base}/?store=sammsara-demo#aov`);
-        await page.waitForSelector('#aov-ladder', { timeout: 15000, state: 'attached' });
-                const m = await page.evaluate(MEASURE, '.aov-hero .hn');
+        await page.waitForSelector('#aov-bridge', { timeout: 15000, state: 'attached' });
+        const m = await page.evaluate(MEASURE, '.aov-hero .hn');
         assert.ok(m.scrollX <= 0, `sideways scroll ${m.scrollX}px`);
         assert.ok(m.h1Lines <= 1, `AOV figure on ${m.h1Lines} lines`);
         assert.deepEqual(await page.$$eval('#view details', (d) => d.map((x) => x.id)), ['aov-how'], 'nothing folded but How it’s counted');
-        assert.deepEqual(m.tapsAll, [], 'tap targets under 32px (list)');
         assert.deepEqual(m.small, [], 'text under 11px');
         assert.deepEqual(m.taps, [], 'tap targets under 32px');
         assert.ok(m.ladderBottom < m.h, `the AOV figure ends at ${m.ladderBottom}px of ${m.h}`);
-        for (const tb of ['types', 'who', 'channel', 'offers', 'products']) { await page.click(`.aov-tabs [data-aovtab="${tb}"]`); await page.waitForSelector(`.aov-tabs [data-aovtab="${tb}"].on`); const tt = await page.innerText('#aov-tabbody'); assert.ok(tt.trim().length > 10, tb); assert.doesNotMatch(tt, /NaN|undefined/, tb); }
-        const wf = await page.$$eval('#aov-ladder .wf-r b', (b) => b.map((x) => +x.textContent.replace(/[^\d−+-]/g, '').replace('−', '-')));
+        const wf = await page.$$eval('#aov-bridge .wf-r b', (b) => b.map((x) => +x.textContent.replace(/[^\d−+-]/g, '').replace('−', '-')));
         assert.ok(Math.abs(wf[0] + wf.slice(1, -1).reduce((t, v) => t + v, 0) - wf[wf.length - 1]) <= wf.length, `bridge adds up: ${wf}`);
-        if (fx === FLAT) { assert.match(m.text, /Within the usual ±₹[\d,]+ swing/); assert.doesNotMatch(m.text, /Nothing to fix/); }
-        else if (fx === UP) {
-          assert.match(m.text, /AOV up ₹[\d,]+ vs Oct/); assert.doesNotMatch(m.text, /Fewer orders had|didn’t keep up|made up for the lower AOV|Check its stock/);
+        const bw = await page.$eval('#aov-bridge', (e) => e.getBoundingClientRect().width), vw = await page.$eval('#view', (e) => e.getBoundingClientRect().width);
+        assert.ok(bw >= (w < 700 ? 0.9 : 0.6) * vw, `the bridge is ${bw}px of ${vw}px`);
+        if (fx === FLAT) {
+          assert.match(m.text, /Held steady: inside the usual ±₹[\d,]+ swing/); assert.doesNotMatch(m.text, /Check first/);
+          assert.equal(await page.$$eval('#view .neg, #view .w-push, #view .ap-out, #view .is-neg', (x) => x.length), 0, 'a calm month shows no red');
+        } else if (fx === UP) {
+          assert.match(m.text, /Up ₹[\d,]+ an order/); assert.doesNotMatch(m.text, /restock|check its ads|smaller/i);
           assert.match(m.text, /<img src=x/); assert.equal(await page.evaluate(() => window.__x), undefined, 'a product name is text, never HTML');
-        } else { assert.match(m.text, /AOV down ₹[\d,]+ vs Oct/); assert.match(m.text, /Real move/); assert.match(m.text, /Check first/); assert.match(m.text, /Fewer orders had/); }
+        } else {
+          assert.match(m.text, /Down ₹[\d,]+ an order/); assert.match(m.text, /so this is real/); assert.match(m.text, /Where the ₹[\d,]+ went/); assert.match(m.text, /Check first/); assert.match(m.text, /orders → check its ads/);
+          if (w < 700) { const c = await page.$eval('#aov-check', (x) => x.getBoundingClientRect().top), br = await page.$eval('#aov-bridge', (x) => x.getBoundingClientRect().top); assert.ok(c < br, 'on a phone, Check first comes before the bridge'); }
+        }
+        assert.ok(await page.$$eval('#aov-products .ap-r', (r) => r.length) <= 9, 'at most 8 products and the one-off row');
         assert.doesNotMatch(m.text, /NaN|undefined|null/);
       } finally { await page.close(); }
     });
@@ -106,37 +112,42 @@ test('/api/aov refuses a month that is malformed, not ended, or older than 13 mo
   assert.equal(ok.ok, true); assert.match(ok.month, /^\d{4}-\d{2}$/); assert.equal(ok.month, ok.last);
 });
 
-test('Check first follows the move: on a rise with fewer orders, a product that kept its share "held up" (no "Fewer", no "Check its stock")', opts, async () => {
+test('Check first follows the move and ends in what to do; small bridge steps join “Other”', opts, async () => {
   save(REAL);
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   try {
-    await page.goto(`${base}/?store=sammsara-demo#aov`); await page.waitForSelector('#aov-ladder', { state: 'attached' });
-    const lines = await page.evaluate(() => window.SW_AOV.checks({
+    await page.goto(`${base}/?store=sammsara-demo#aov`); await page.waitForSelector('#aov-bridge', { state: 'attached' });
+    const up = await page.evaluate(() => window.SW_AOV.checks({
       delta: 300, months: ['2026-10', '2026-11'], orders: [400, 200], sales: [1e6, 6e5], discPer: [100, 100], offers: [], rest: { n: 0 }, drafts: null,
       terms: { reach: 280, spend: 20, discount: 0, gifts: 0, other: 0 },
       rows: [{ k: 'Lamp', oneOff: false, o: [10, 8], per100: [2.5, 4], spend: [5000, 5000], reach: 280, spendFx: 0, total: 280 }] }, true));
-    assert.equal(lines.length, 1); assert.match(lines[0], /^Lamp held up: 10 → 8 orders, but 2\.5% → 4\.0% of orders\.$/);
-    const down = await page.evaluate(() => window.SW_AOV.checks({
-      delta: -300, months: ['2026-10', '2026-11'], orders: [200, 200], sales: [1e6, 9e5], discPer: [100, 100], offers: [], rest: { n: 0 }, drafts: null,
+    assert.deepEqual(up, [], 'a rise with fewer orders of a product is not a thing to fix');
+    const R0 = { delta: -300, months: ['2026-10', '2026-11'], orders: [200, 200], sales: [1e6, 9e5], discPer: [100, 100], offers: [], rest: { n: 0 }, drafts: null,
       terms: { reach: -280, spend: -20, discount: 0, gifts: 0, other: 0 },
-      rows: [{ k: 'Lamp', oneOff: false, o: [10, 4], per100: [5, 2], spend: [5000, 5000], reach: -280, spendFx: 0, total: -280 }, { k: 'Mug', oneOff: true, o: [2, 0], per100: [1, 0], spend: [9000, null], reach: -60, spendFx: 0, total: -60 }] }, true));
-    assert.match(down[0], /^Fewer orders had Lamp: 10 → 4 \(5\.0% → 2\.0% of orders\)\. Check its stock, ads and page\.$/);
-    assert.match(down[1], /^1 one-off product \(under 5 orders\) is in the move/);
+      rows: [{ k: 'Lamp', oneOff: false, o: [10, 4], per100: [5, 2], spend: [5000, 5000], reach: -280, spendFx: 0, total: -280 }, { k: 'Mug', oneOff: true, o: [2, 0], per100: [1, 0], spend: [9000, null], reach: -60, spendFx: 0, total: -60 }] };
+    const down = await page.evaluate((r) => window.SW_AOV.checks(r, true), R0);
+    assert.deepEqual(down, ['<b>Lamp</b>: 10 → 4 orders → check its ads and product page.'], 'one-off products never get a line');
+    assert.deepEqual(await page.evaluate((r) => window.SW_AOV.checks(r, false), R0), [], 'a move inside the swing has nothing to check');
+    const out = await page.evaluate((r) => { r.rows[0].out = { n: 1, trust: true, b: { days: 30, all: 9, some: 0, off: 0, full: false } }; return window.SW_AOV.checks(r, true); }, R0);
+    assert.match(out[0], /out of stock 9 of 30 days in Nov → restock it/);
+    const lines = await page.evaluate(() => window.SW_AOV.bridgeLines({ delta: -300, terms: { reach: -280, spend: -14, discount: -6, gifts: 0, other: 0 }, offers: [] }));
+    assert.deepEqual(lines.map((l) => l.label), ['Cheaper mix of products', 'Other small changes']);
+    assert.equal(Math.round(lines[1].v), -20);
   } finally { await page.close(); }
 });
 
-test('AOV page: a product’s empty days sit on its row and in its Check first line; an unreliable count says so', opts, async () => {
+test('AOV page: a product’s empty days sit on its row as a chip; an unreliable count shows “?”', opts, async () => {
   const r = JSON.parse(JSON.stringify(REAL));
-  r.rows[0].out = { n: 3, partial: false, trust: true, a: { days: 31, all: 4, some: 0, off: 0, full: false }, b: { days: 30, all: 9, some: 2, off: 0, full: false } };
-  if (r.rows[1]) r.rows[1].out = { n: 1, partial: false, trust: false, a: { days: 31, all: 0, some: 0, off: 0, full: true }, b: { days: 30, all: 0, some: 0, off: 0, full: true } };
+  const top = [...r.rows].filter((x) => !x.oneOff).sort((a, b) => Math.abs(b.total) - Math.abs(a.total));
+  top[0].out = { n: 3, partial: false, trust: true, a: { days: 31, all: 4, some: 0, off: 0, full: false }, b: { days: 30, all: 9, some: 2, off: 0, full: false } };
+  top[1].out = { n: 1, partial: false, trust: false, a: { days: 31, all: 0, some: 0, off: 0, full: true }, b: { days: 30, all: 0, some: 0, off: 0, full: true } };
   save(r);
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   try {
-    await page.goto(`${base}/?store=sammsara-demo#aov`); await page.waitForSelector('#aov-tabbody .aov-mv');
-    const rows = await page.$$eval('#aov-tabbody .aov-mv', (rs) => rs.map((x) => x.innerText.replace(/\s+/g, ' ')));
-    assert.match(rows[0], /out 9 of 30 days in Nov \(Oct: 4\)/);
-    if (r.rows[1]) assert.match(rows[1], /stock count not reliable/);
-    const chk = await page.innerText('#aov-check').catch(() => '');
-    if (/Fewer orders had/.test(chk)) assert.doesNotMatch(chk, /Check its stock, ads and page/, 'with a stock record the line says what the record shows');
+    await page.goto(`${base}/?store=sammsara-demo#aov`); await page.waitForSelector('#aov-products .ap-r');
+    const rows = await page.$$eval('#aov-products .ap-r', (rs) => rs.map((x) => x.innerText.replace(/\s+/g, ' ')));
+    assert.match(rows[0], /Out 9 of 30 days/);
+    assert.match(rows[1], /\?/);
+    assert.match(await page.innerText('#aov-products'), /\? = our stock count/);
   } finally { await page.close(); }
 });
