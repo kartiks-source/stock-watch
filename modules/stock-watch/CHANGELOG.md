@@ -3,6 +3,11 @@
 User-facing changes, newest first. Semver: minor when a number's rule changes or a feature lands, patch for fixes. The version in `package.json` matches the top heading. Versions before 0.9.0 were reconstructed from `docs/DEVLOG.md` on 20 Nov 2026 (no tags existed); dates are the DEVLOG dates. Per DEVLOG, nothing from 0.6.0 on has been deployed yet. Since 1.0.0-rc.1, `/health`, `/status` and the page footer show the version and the build's commit (SW-056); `test/docs.test.js` checks the top heading matches `package.json`.
 
 
+## 4.20.1 · 2026-12-03 · Leaks moves to the end of the rail; data kept across restarts
+
+- Leaks sits last on the rail, before Data.
+- Deploys build from the repo's Dockerfile again, so each brand's data lives on the permanent volume (`/data`): a restart no longer empties the pages while every brand is read again from Shopify.
+
 ## 4.20.0 · 2026-12-03 · Leaks: where ₹ is lost, first on the rail
 
 - New first page **Leaks: ₹ lost**: money the brand lost last month and this month so far, ranked, each with its fix:
