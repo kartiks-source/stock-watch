@@ -68,7 +68,7 @@ for (const [label, fx] of [['real move', REAL], ['normal swing', FLAT], ['real r
       const page = await browser.newPage({ viewport: { width: w, height: h } });
       try {
         await page.goto(`${base}/?store=sammsara-demo#aov`);
-        await page.waitForSelector('#aov-bridge', { timeout: 15000, state: 'attached' });
+        await page.waitForSelector('#aov-levers', { timeout: 15000, state: 'attached' });
         const m = await page.evaluate(MEASURE, '.aov-hero .hn');
         assert.ok(m.scrollX <= 0, `sideways scroll ${m.scrollX}px`);
         assert.ok(m.h1Lines <= 1, `AOV figure on ${m.h1Lines} lines`);
@@ -76,19 +76,28 @@ for (const [label, fx] of [['real move', REAL], ['normal swing', FLAT], ['real r
         assert.deepEqual(m.small, [], 'text under 11px');
         assert.deepEqual(m.taps, [], 'tap targets under 32px');
         assert.ok(m.ladderBottom < m.h, `the AOV figure ends at ${m.ladderBottom}px of ${m.h}`);
-        const wf = await page.$$eval('#aov-bridge .wf-r b', (b) => b.map((x) => +x.textContent.replace(/[^\d−+-]/g, '').replace('−', '-')));
-        assert.ok(Math.abs(wf[0] + wf.slice(1, -1).reduce((t, v) => t + v, 0) - wf[wf.length - 1]) <= wf.length, `bridge adds up: ${wf}`);
-        const bw = await page.$eval('#aov-bridge', (e) => e.getBoundingClientRect().width), vw = await page.$eval('#view', (e) => e.getBoundingClientRect().width);
-        assert.ok(bw >= (w < 700 ? 0.9 : 0.6) * vw, `the bridge is ${bw}px of ${vw}px`);
+        /* the ₹ cards add up to the move */
+        const v = (id) => page.$eval(`#aov-l-${id} > b`, (b) => +b.textContent.replace(/[^\d−+-]/g, '').replace('−', '-')).catch(() => 0);
+        const sum = (await v('mix')) + (await v('spend')) + (await v('disc')) + (await v('gift')) + (await v('custom'));
+        const hl = await page.$$eval('.aov-hero .hn b, .aov-hero .hn .was', (e) => e.map((x) => x.textContent));
+        assert.ok(hl.length >= 2, 'the headline shows this month and last');
+        assert.match(await page.innerText('#aov-levers'), new RegExp(`= ${sum < 0 ? '−' : '\\+'}₹`), `cards add up (${sum})`);
+        /* every card opens its own detail in place, and closes again */
+        const keys = await page.$$eval('[data-aovlv]', (b) => [...new Set(b.map((x) => x.dataset.aovlv))]);
+        for (const k of keys) {
+          await page.click(`#aov-l-${k}`); await page.waitForSelector('#aov-dp');
+          const t = await page.innerText('#aov-dp'); assert.ok(t.trim().length > 20, k); assert.doesNotMatch(t, /NaN|undefined|null/, k);
+          const o = await page.evaluate(MEASURE, '.aov-hero .hn'); assert.ok(o.scrollX <= 0, `${k} opened: sideways ${o.scrollX}`); assert.deepEqual(o.small, [], `${k}: small text`); assert.deepEqual(o.taps, [], `${k}: small taps`);
+        }
+        await page.click(`#aov-l-${keys[keys.length - 1]}`); assert.equal(await page.$('#aov-dp'), null, 'a second tap closes it');
         if (fx === FLAT) {
-          assert.match(m.text, /Held steady: inside the usual ±₹[\d,]+ swing/); assert.doesNotMatch(m.text, /Check first/);
+          assert.match(m.text, /Held steady: inside the usual ±₹[\d,]+ swing/);
           assert.equal(await page.$$eval('#view .neg, #view .w-push, #view .ap-out, #view .is-neg', (x) => x.length), 0, 'a calm month shows no red');
         } else if (fx === UP) {
           assert.match(m.text, /Up ₹[\d,]+ an order/); assert.doesNotMatch(m.text, /restock|check its ads|smaller/i);
           assert.match(m.text, /<img src=x/); assert.equal(await page.evaluate(() => window.__x), undefined, 'a product name is text, never HTML');
         } else {
-          assert.match(m.text, /Down ₹[\d,]+ an order/); assert.match(m.text, /so this is real/); assert.match(m.text, /Where the ₹[\d,]+ went/); assert.match(m.text, /Check first/); assert.match(m.text, /orders → check its ads/);
-          if (w < 700) { const c = await page.$eval('#aov-check', (x) => x.getBoundingClientRect().top), br = await page.$eval('#aov-bridge', (x) => x.getBoundingClientRect().top); assert.ok(c < br, 'on a phone, Check first comes before the bridge'); }
+          assert.match(m.text, /Down ₹[\d,]+ an order/); assert.match(m.text, /so this is real/); assert.match(m.text, /What moved it/); assert.match(m.text, /orders → check its ads/);
         }
         assert.ok(await page.$$eval('#aov-products .ap-r', (r) => r.length) <= 9, 'at most 8 products and the one-off row');
         assert.doesNotMatch(m.text, /NaN|undefined|null/);
@@ -116,7 +125,7 @@ test('Check first follows the move and ends in what to do; small bridge steps jo
   save(REAL);
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   try {
-    await page.goto(`${base}/?store=sammsara-demo#aov`); await page.waitForSelector('#aov-bridge', { state: 'attached' });
+    await page.goto(`${base}/?store=sammsara-demo#aov`); await page.waitForSelector('#aov-levers', { state: 'attached' });
     const up = await page.evaluate(() => window.SW_AOV.checks({
       delta: 300, months: ['2026-10', '2026-11'], orders: [400, 200], sales: [1e6, 6e5], discPer: [100, 100], offers: [], rest: { n: 0 }, drafts: null,
       terms: { reach: 280, spend: 20, discount: 0, gifts: 0, other: 0 },

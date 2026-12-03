@@ -77,6 +77,110 @@
     </figure>`;
   }
 
+  /* ---------- 4.22.0: the 13 months (loaded apart: the first visit reads up to 25 months) ---------- */
+  async function loadTrend() {
+    const st = S(); if (st.aovTrend && !st.aovTrend.running) return;
+    st.aovTrend = st.aovTrend || { loading: true };
+    try { const j = await A.api('/api/aov-trend'); st.aovTrend = j; if (j.running) setTimeout(() => { S().aovTrend = { loading: true, again: true }; loadTrend(); }, 4000); }
+    catch (e) { st.aovTrend = { ok: false, error: e.message }; }
+    if (S().view === 'aov') A.render();
+  }
+  const my = (m) => `${mShort(m)} ’${m.slice(2, 4)}`;
+  function trendOf(sel) {
+    const t = S().aovTrend;
+    if (!t || t.loading || t.running) { loadTrend(); return { svg: '<p class="muted small aov-tl">Reading 13 months from Shopify…</p>', yoy: '' }; }
+    if (!t.ok) return { svg: '', yoy: '' };
+    const by = Object.fromEntries(t.months.map((m) => [m.key, m])), ms = t.months.slice(-13).map((m) => m.key), prevOf = (k) => by[`${+k.slice(0, 4) - 1}${k.slice(4)}`];
+    const pts = ms.map((k) => by[k]).filter((p) => p && p.aov != null); if (pts.length < 3) return { svg: '', yoy: '' };
+    const W = 640, H = 190, Lp = 64, n = ms.length, x = (i) => Lp + i * (W - Lp - 28) / (n - 1);
+    const vals = pts.flatMap((p) => [p.aov - 2 * (p.se || 0), p.aov + 2 * (p.se || 0)]).concat(ms.map(prevOf).filter((p) => p && p.aov != null).map((p) => p.aov));
+    const lo = Math.min(...vals) * 0.96, hi = Math.max(...vals) * 1.03, y = (v) => 10 + (H - 36) * (1 - (v - lo) / (hi - lo || 1));
+    const idx = ms.map((k, i) => [k, i]).filter(([k]) => by[k] && by[k].aov != null);
+    const band = `${idx.map(([k, i]) => `${x(i).toFixed(1)},${y(by[k].aov + 2 * (by[k].se || 0)).toFixed(1)}`).join(' ')} ${idx.slice().reverse().map(([k, i]) => `${x(i).toFixed(1)},${y(by[k].aov - 2 * (by[k].se || 0)).toFixed(1)}`).join(' ')}`;
+    const line = idx.map(([k, i]) => `${x(i).toFixed(1)},${y(by[k].aov).toFixed(1)}`).join(' ');
+    const pl = ms.map((k, i) => { const p = prevOf(k); return p && p.aov != null && p.n >= 100 ? `${x(i).toFixed(1)},${y(p.aov).toFixed(1)}` : null; }).filter(Boolean).join(' ');
+    const grid = [lo, (lo + hi) / 2, hi].map((v) => `<line class="tg" x1="${Lp}" x2="${W - 20}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}"/><text x="${Lp - 6}" y="${(y(v) + 3).toFixed(1)}" text-anchor="end">${kx(v)}</text>`).join('');
+    /* every other month on a computer; every fourth on a phone (the class hides the rest) */
+    const xl = ms.map((k, i) => (i % 2 === 0 || i === n - 1 ? `<text class="${i % 4 === 0 || i === n - 1 ? '' : 'xl-odd'}" x="${x(i).toFixed(1)}" y="${H - 8}" text-anchor="${i === n - 1 ? 'end' : 'middle'}">${my(k)}</text>` : '')).join('');
+    const dots = idx.map(([k, i]) => `<circle class="${k === sel ? 'td-on' : 'td'}" cx="${x(i).toFixed(1)}" cy="${y(by[k].aov).toFixed(1)}" r="${k === sel ? 5 : 2.8}"><title>${my(k)}: ${rsx(by[k].aov)} (${inr.format(by[k].n)} orders)</title></circle>`).join('');
+    const svg = `<figure class="aov-tr" aria-label="Average order each month for 13 months; dashed: the same month a year earlier"><svg viewBox="0 0 ${W} ${H}" role="img">${grid}<polygon class="tb" points="${band}"/>${pl ? `<polyline class="tp" points="${pl}"/>` : ''}<polyline class="tl" points="${line}"/>${dots}${xl}</svg>
+      <figcaption>Solid: each month (staff-typed and junk orders left out), shaded: its usual swing. Dashed: the same month a year earlier.</figcaption></figure>`;
+    const a = prevOf(sel), b = by[sel];
+    let yoy = '';
+    if (a && b && a.aov != null && b.aov != null && a.n >= 100) {
+      const p = (b.aov - a.aov) / a.aov * 100, real = Math.abs(b.aov - a.aov) > 2 * Math.sqrt((a.se || 0) ** 2 + (b.se || 0) ** 2);
+      yoy = `Against ${my(a.key)}: ${rsx(a.aov)} → ${rsx(b.aov)} (${p < 0 ? '−' : '+'}${Math.abs(p).toFixed(0)}%)${real ? '' : ', within the usual swing'}.`;
+    }
+    return { svg, yoy };
+  }
+
+  /* ---------- 4.22.0: the levers — every factor that moved AOV, each a tile; a tile opens its own detail in place (like the
+     CEO review's modules), and "Full detail" opens every row on a full-screen sheet ---------- */
+  const tbl = (head, rows, right = []) => `<div class="aov-tw"><table class="aov-dt"><thead><tr>${head.map((h, i) => `<th class="${right.includes(i) ? 'r' : ''}">${h}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c, i) => `<td class="${right.includes(i) ? 'r' : ''}">${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  const arrow = (a, b, f) => `${a == null ? '—' : f(a)} → ${b == null ? '—' : f(b)}`;
+  function leverList(r, c) {
+    const T = r.terms, d = r.delta, push = (v) => c.real && Math.round(v) && Math.sign(v) === Math.sign(d), out = [];
+    const money = (v) => `${sgn(v)}${rsx(v)}`, matters = (v) => Math.abs(v) >= 10 && Math.abs(v) >= 0.05 * Math.abs(d);
+    const P = c.prev, C = c.cur, pc1 = (x) => `${(x * 100).toFixed(1)}%`, n2 = (x) => x.toFixed(2);
+    const prods = (r.rows || []).filter((p) => !p.oneOff), byAbs = (f) => prods.slice().sort((x, y) => Math.abs(y[f]) - Math.abs(x[f]));
+    const stockTxt = (o) => (!o || !o.b ? '' : !o.trust ? '?' : o.b.all ? `out ${o.b.all} of ${o.b.days} days` : o.b.some ? `sizes out ${o.b.some} days` : '');
+    const chk = checks(r, c.real);
+    out.push({ k: 'mix', t: 'Which products sold', big: money(T.reach), red: push(T.reach), sub: 'per order, from the mix of products in orders', act: chk.length ? chk[0] : T.reach < 0 ? 'Push the pricier best sellers in ads, and keep them in stock.' : 'Keep the pricier products that sold more in stock and in the ads.',
+      q: `Which products made the mix ${T.reach < 0 ? 'cheaper' : 'pricier'}?`,
+      rows: (all) => tbl(['Product', `Share of orders ${P} → ${C}`, `Orders ${P} → ${C}`, '₹ per order', 'Stock'], byAbs('reach').slice(0, all ? 500 : 10).map((p) => [nameOf(p), arrow(p.per100[0] / 100, p.per100[1] / 100, pc1), arrow(p.o[0], p.o[1], inr.format), `<b class="${push(p.reach) ? 'neg' : ''}">${money(p.reach)}</b>`, stockTxt(p.out)]), [3]) + (chk.length > 1 ? `<ul class="aov-dl">${chk.map((x) => `<li>${x}</li>`).join('')}</ul>` : ''),
+      n: prods.length });
+    out.push({ k: 'spend', t: 'Price per product', big: money(T.spend), red: push(T.spend), sub: 'per order: price, pack size or pieces of the same products', act: T.spend < 0 ? 'Check prices, pack sizes and quantity offers.' : 'Find what made baskets bigger, and repeat it.',
+      q: 'Which products sold for more or less per order?',
+      rows: (all) => tbl(['Product', `₹ per order that had it ${P} → ${C}`, `Orders ${P} → ${C}`, '₹ per order'], byAbs('spendFx').filter((p) => p.spend[0] != null && p.spend[1] != null).slice(0, all ? 500 : 10).map((p) => [nameOf(p), arrow(p.spend[0], p.spend[1], rsx), arrow(p.o[0], p.o[1], inr.format), `<b class="${push(p.spendFx) ? 'neg' : ''}">${money(p.spendFx)}</b>`]), [3]), n: prods.length });
+    const offs = (r.offers || []).filter((o) => (T.discount < 0 ? o.change > 0 : o.change < 0)).slice(0, 2).map((o) => `“${esc(o.k)}”`);
+    out.push({ k: 'disc', t: 'Discounts', big: money(T.discount), red: push(T.discount), sub: `per order: ${rsx(r.discPer[0])} → ${rsx(r.discPer[1])} off an order`, act: T.discount < 0 ? `${offs.length ? `Most change: ${offs.join(' and ')}. ` : ''}Check each offer is meant to still run.` : 'Less given away per order.',
+      q: 'Which offers gave more or less away per order?',
+      rows: (all) => tbl(['Offer', `Off per order ${P} → ${C}`, '₹ per order'], (r.offers || []).slice(0, all ? 200 : 10).map((o) => [esc(o.k), arrow(o.perOrder[0], o.perOrder[1], rsx), `<b>${money(-o.change)}</b>`]), [2]) + '<p class="muted small">An order can use more than one offer, so offers overlap and don’t add up to the card.</p>', n: (r.offers || []).length });
+    const bk = r.basket || [], b0 = bk[0], b1 = bk[1];
+    const bTable = () => tbl(['', P, C], [['Orders read', b0 ? inr.format(b0.orders) : '—', inr.format(b1.orders)], ['Orders with 2+ products', b0 ? `${inr.format(b0.multiN || 0)} (${pc1(b0.multi)})` : '—', `${inr.format(b1.multiN || 0)} (${pc1(b1.multi)})`], ['Their average order', b0 && b0.aovMulti ? rsx(b0.aovMulti) : '—', b1.aovMulti ? rsx(b1.aovMulti) : '—'], ['One-product orders', b0 && b0.aovOne ? rsx(b0.aovOne) : '—', b1.aovOne ? rsx(b1.aovOne) : '—'], ['Orders with a paid add-on', b0 ? pc1(b0.addon) : '—', pc1(b1.addon)], ['Items per order', b0 ? n2(b0.items) : '—', n2(b1.items)], ['  main products', b0 ? n2(b0.mainItems) : '—', n2(b1.mainItems)], ['  add-ons', b0 ? n2(b0.addonItems) : '—', n2(b1.addonItems)]], [1, 2]);
+    if (b1) {
+      const up = b1.aovMulti && b1.aovOne ? Math.round(r.orders[1] * 0.01 * (b1.aovMulti - b1.aovOne)) : null;
+      out.push({ k: 'basket', t: 'Bigger baskets', big: `${(b1.multi * 100).toFixed(1)}%`, sub: `orders with 2+ products${b0 ? ` (${pc1(b0.multi)} in ${P})` : ''}${b1.aovMulti ? ` · ${rsx(b1.aovMulti)} vs ${rsx(b1.aovOne)} for one product` : ''}`, act: `Bundles and “complete the look” on best sellers.${up ? ` Each extra 1% of orders with 2+ products is worth up to ${rs(up)} a month.` : ''}`, q: 'How many orders had more than one product, and what were they worth?', rows: bTable });
+      const di = b0 ? b1.items - b0.items : 0, dm = b0 ? b1.mainItems - b0.mainItems : 0, da = b0 ? b1.addonItems - b0.addonItems : 0;
+      out.push({ k: 'items', t: 'Items per order', big: n2(b1.items), sub: `pieces per order, free gifts left out${b0 ? ` (${n2(b0.items)} in ${P})` : ''}: ${n2(b1.mainItems)} main products, ${n2(b1.addonItems)} add-ons`, act: !b0 || Math.abs(di) < 0.05 ? 'About the same as last month.' : Math.abs(da) > Math.abs(dm) ? `The ${di > 0 ? 'rise' : 'fall'} is add-on pieces, not more products.` : `${di > 0 ? 'More' : 'Fewer'} main products per order: ${di > 0 ? 'keep the bundles going' : 'push bundles and multi-buy offers'}.`, q: 'How many pieces did an order hold, and of what?', rows: bTable });
+      if (Math.max(b1.addon, b0 ? b0.addon : 0) >= 0.05) out.push({ k: 'addon', t: 'Add-ons', big: `${Math.round(b1.addon * 100)}%`, sub: `orders with a paid add-on under ${rsx(b1.addonLine)}${b0 ? ` (${Math.round(b0.addon * 100)}% in ${P})` : ''}`, act: 'Keep add-ons in the cart and on product pages.', q: 'How many orders added a small paid extra?', rows: bTable });
+    }
+    const gl = r.giftList || [];
+    if (matters(T.gifts)) out.push({ k: 'gift', t: 'Free gifts', big: money(T.gifts), red: push(T.gifts), sub: 'per order: products given 95%+ off', act: 'Check each gift still earns its cost.', q: 'Which gifts went out, and what did they cost?', rows: (all) => tbl(['Gift', `Orders ${P} → ${C}`, `₹ given ${P} → ${C}`], gl.slice(0, all ? 50 : 10).map((g) => [esc(g.k), arrow(g.o[0], g.o[1], inr.format), arrow(g.given[0], g.given[1], rs)]), [2]), n: gl.length });
+    if (matters(T.other)) out.push({ k: 'custom', t: 'Custom items', big: money(T.other), red: push(T.other), sub: 'per order: lines with no product in Shopify', act: 'Custom and made-to-order lines move with a few big orders.', q: 'What are custom items?', rows: () => '<p>Lines added to an order by hand or deleted from the catalogue since: Shopify keeps their ₹ but no product, so they can’t be split by product.</p>' });
+    const offR = (r.rows || []).filter((p) => p.oneOff), offSum = offR.reduce((t, p) => t + p.total, 0);
+    if (offR.length && matters(offSum)) out.push({ k: 'oneoff', t: 'One-off big orders', big: money(offSum), red: push(offSum) && !c.oneOffMove, sub: `per order: ${offR.length} product${offR.length === 1 ? '' : 's'} with under 5 orders`, act: 'Single orders, not a trend: nothing to fix.', q: 'Which rare products moved the average?', rows: (all) => tbl(['Product', `Orders ${P} → ${C}`, `₹ per order that had it ${P} → ${C}`, '₹ per order'], offR.slice().sort((x, y) => Math.abs(y.total) - Math.abs(x.total)).slice(0, all ? 200 : 10).map((p) => [nameOf(p), arrow(p.o[0], p.o[1], inr.format), arrow(p.spend[0], p.spend[1], rsx), `<b>${money(p.total)}</b>`]), [3]), n: offR.length });
+    const dr = r.drafts;
+    if (dr && Math.max(...dr.share) >= 0.1 && dr.store && dr.store.aov) out.push({ k: 'draft', t: 'Staff-typed orders', big: `${Math.round(Math.max(...dr.share) * 100)}%`, sub: `of sales. Without them: ${rsx(dr.store.aov[0])} → ${rsx(dr.store.aov[1])}`, act: dr.store.real ? 'Without them the move is real.' : 'Without them the move is within the usual swing.', q: 'How much did orders typed in by staff change the picture?', rows: () => tbl(['', P, C], [['Staff-typed orders', inr.format(dr.o[0]), inr.format(dr.o[1])], ['Their average order', dr.aov[0] == null ? '—' : rsx(dr.aov[0]), dr.aov[1] == null ? '—' : rsx(dr.aov[1])], ['Share of sales', `${Math.round(dr.share[0] * 100)}%`, `${Math.round(dr.share[1] * 100)}%`], ['Average order without them', rsx(dr.store.aov[0]), rsx(dr.store.aov[1])]], [1, 2]) });
+    for (const [k, t, who] of [['who', 'New vs returning buyers', true], ['channel', 'Sales channel', false]]) {
+      const sp = r[k]; if (!c.real || !sp || !sp.covered || Math.abs(sp.share) < 0.2 * Math.abs(d) || Math.abs(sp.share) < 10) continue;
+      /* a group missing in one month is a switch (a new checkout app), not a mix: no card */
+      const both = sp.groups.filter((x) => x.o[0] > 0 && x.o[1] > 0 && x.aov[0] != null && x.aov[1] != null); if (both.length < 2) continue;
+      const nm = (x) => esc(who ? (/^new/i.test(x.k) ? 'New buyers' : 'Returning buyers') : x.k || 'Unknown');
+      out.push({ k, t, big: money(sp.share), red: push(sp.share), sub: `per order, from the mix (another view, not added to the steps): ${both.slice(0, 2).map((x) => `${nm(x)} ${rsx(x.aov[1])}`).join(', ')}`, act: who ? 'More orders from the group that spends less.' : 'More orders from the channel with smaller orders.', q: `Did the mix of ${who ? 'new and returning buyers' : 'channels'} move the average?`, rows: () => tbl(['Group', `Orders ${P} → ${C}`, `Average order ${P} → ${C}`], sp.groups.map((x) => [nm(x), arrow(x.o[0], x.o[1], inr.format), arrow(x.aov[0], x.aov[1], rsx)]), []) });
+    }
+    const bkt = r.buckets;
+    if (bkt) {
+      const ch = bkt.a.map((a, i) => bkt.b[i] - a), i = ch.reduce((m, v, j) => (Math.abs(v) > Math.abs(ch[m]) ? j : m), 0);
+      const nm = (j) => (j === 0 ? `under ${kx(bkt.edges[0])}` : j === bkt.edges.length ? `${kx(bkt.edges[j - 1])}+` : `${kx(bkt.edges[j - 1])}–${kx(bkt.edges[j]).slice(1)}`);
+      if (Math.abs(ch[i]) >= 0.05) out.push({ k: 'sizes', t: 'Order sizes', big: `${ch[i] > 0 ? '+' : '−'}${Math.round(Math.abs(ch[i]) * 100)} pts`, sub: `orders of ${nm(i)}: ${Math.round(bkt.a[i] * 100)}% → ${Math.round(bkt.b[i] * 100)}%`, act: 'The order-size band that moved most.', q: 'How did orders spread across sizes?', rows: () => tbl(['Order value', P, C, 'Change'], bkt.a.map((a, j) => [nm(j), `${Math.round(a * 100)}%`, `${Math.round(bkt.b[j] * 100)}%`, `${ch[j] >= 0 ? '+' : '−'}${Math.round(Math.abs(ch[j]) * 100)} pts`]), [1, 2, 3]) });
+    }
+    return out;
+  }
+  function levers(r, c) {
+    const T = r.terms, list = leverList(r, c), st = S(), open = list.find((x) => x.k === st.aovOpen) || null;
+    const sum = T.reach + T.spend + T.discount + T.gifts + T.other;
+    const tile = (x) => `<button type="button" class="panel aov-l${open && open.k === x.k ? ' on' : ''}" id="aov-l-${x.k}" data-aovlv="${x.k}" aria-expanded="${!!(open && open.k === x.k)}"><span class="aov-lt">${x.t}</span><b class="${x.red ? 'neg' : ''}">${x.big}</b><small>${x.sub}</small><span class="aov-la">→ ${x.act}</span><span class="aov-lo">${open && open.k === x.k ? 'Close ↑' : 'Open ↓'}</span></button>`;
+    const panel = open ? `<section class="panel aov-dp" id="aov-dp"><div class="aov-dh"><div><p class="aov-eye">${open.t}</p><h3>${open.q}</h3></div><div class="aov-db">${open.n > 10 ? `<button type="button" class="aov-btn" data-aovfull="${open.k}">Full detail (${inr.format(open.n)})</button>` : ''}<button type="button" class="aov-btn" data-aovlv="${open.k}" aria-label="Close">✕</button></div></div>${open.rows(false)}</section>` : '';
+    return `<section class="aov-lv" id="aov-levers"><h2 class="aov-lvh">What moved it <span class="muted small">tap a card to open it</span></h2><div class="aov-lg">${list.map(tile).join('')}</div>${panel}
+      <p class="muted small">Which products sold + price per product + discounts${Math.round(T.gifts) ? ' + free gifts' : ''}${Math.round(T.other) ? ' + custom items' : ''} = ${sgn(sum)}${rsx(sum)} an order, the whole move${Math.abs(r.gap) >= 1 ? ` (except ${rsx(r.gap)} we can’t place)` : ''}. The other cards are other views of the same month.</p></section>`;
+  }
+  function fullSheet(r, c) {
+    const st = S(), x = st.aovFull && leverList(r, c).find((y) => y.k === st.aovFull);
+    if (!x) return '';
+    return `<div class="aov-full" role="dialog" aria-modal="true" aria-label="${esc(x.t)}"><div class="aov-fh"><div><p class="aov-eye">${x.t} · ${c.cur} vs ${c.prev}</p><h3>${x.q}</h3></div><button type="button" class="aov-btn" data-aovfullclose="1">✕ Close</button></div><div class="aov-fb">${x.rows(true)}</div></div>`;
+  }
+
   function headline(r, c, stepper) {
     const { noBand, capped, prev, cur } = c, real = c.real && !c.oneOffMove, d = r.delta, dp = r.aov[0] ? d / r.aov[0] * 100 : 0, d0 = Math.round(d) === 0;
     const move = `${d < 0 ? 'Down' : 'Up'} ${rsx(d)} an order (${d < 0 ? '−' : '+'}${Math.abs(dp).toFixed(Math.abs(dp) < 10 ? 1 : 0)}%)`;
@@ -98,11 +202,12 @@
       : r.shopAov && r.shopAov[1] != null && Math.abs(r.shopAov[1] - r.aov[1]) >= Math.max(5, 0.005 * r.aov[1]) ? `<p class="muted small">Shopify’s own report says ${rsx(r.shopAov[1])}: it counts some orders differently (see How it’s counted).</p>` : '';
     return `<section class="panel aov-hero${c.real ? '' : ' aov-calm'}"><div class="hl">${stepper}
         <p class="aov-eye">Average order value</p>
-        <h1 class="hn"><b>${rsx(r.aov[1])}</b><span class="was">was ${rsx(r.aov[0])}</span><span class="sr">AOV ${d0 ? 'no change' : `${d < 0 ? 'down' : 'up'} ${rsx(d)}`} vs ${prev}</span></h1>
+        <h1 class="hn"><b>${rsx(r.aov[1])}</b><span class="was">${cur} · was ${rsx(r.aov[0])} in ${prev}</span><span class="sr">AOV ${d0 ? 'no change' : `${d < 0 ? 'down' : 'up'} ${rsx(d)}`} vs ${prev}</span></h1>
         <p class="aov-say${real && !c.oneOffMove && d < 0 ? ' is-neg' : ''}">${say}</p>
+        ${c.yoy ? `<p class="aov-sales">${c.yoy}</p>` : ''}
         <p class="aov-sales${against ? ' is-good' : ''}">${sales}</p>
         ${notes.map((n) => `<p class="aov-note">${n}</p>`).join('')}${shop}
-      </div>${sizes(r)}</section>`;
+      </div><div class="aov-trw">${c.trend}</div></section>`;
   }
 
   /* ---------- the bridge ---------- */
@@ -191,24 +296,31 @@
        this is a close reading, not a new test), so the page reads it calmly */
     const offSum = (r.rows || []).filter((p) => p.oneOff).reduce((t, p) => t + p.total, 0);
     const oneOffMove = real && !storeReal && !!r.noise && Math.round(offSum) !== 0 && Math.sign(offSum) === Math.sign(r.delta) && Math.abs(r.delta - offSum) < r.noise.band;
-    const c = { real: (real || storeReal) && !oneOffMove, oneOffMove, noBand, capped, prev: mShort(r.months[0]), cur: mShort(r.months[1]) };
-    const chk = checks(r, c.real);
-    const how = `<details class="how" id="aov-how"><summary>How it’s counted</summary><p class="muted small">AOV = (sales − discounts) ÷ orders, before tax and shipping. The steps add up to the move${Math.abs(r.gap) >= 1 ? `, except ${rsx(r.gap)} we can’t place` : ''}. “Mix of products” = the change in the share of orders that had each product; “spent per product” = the change in its ₹ per order that had it, before discount (price, size or pieces). Free gifts (95%+ off) and custom items (no product) are their own steps; steps under ₹10 or 5% of the move are joined as “Other small changes”. A one-off product had under 5 orders in both months. Each product’s ₹ is its share of the change in the average order; its second line shows orders and ₹ per order that had it. When one-off products carry a move that would be inside the usual swing without them, the page reads it calmly. The usual swing is how much AOV moves by chance, worked out from every order’s value. Stock days come from our own stock record. Nothing here says what caused a move: it shows what moved.${r.shopAov && r.shopAov[1] != null ? ' Shopify’s own report counts some orders (such as staff-typed ones) differently, so its figure can differ.' : ''}${r.capped && r.capped.length ? ' Some reads hit Shopify’s row limit, so lists may be short.' : ''} Read ${esc(A.dt(r.at))}.</p></details>`;
+    /* 4.22.0: the headline is read on all orders; staff-typed orders that change the picture get their own note and card */
+    const c = { real: real && !oneOffMove, oneOffMove, noBand, capped, prev: mShort(r.months[0]), cur: mShort(r.months[1]) };
+    const tr = trendOf(j.month); c.trend = tr.svg; c.yoy = tr.yoy;
+    const how = `<details class="how" id="aov-how"><summary>How it’s counted</summary><p class="muted small">AOV = (sales − discounts) ÷ orders, before tax and shipping. The steps add up to the move${Math.abs(r.gap) >= 1 ? `, except ${rsx(r.gap)} we can’t place` : ''}. “Mix of products” = the change in the share of orders that had each product; “spent per product” = the change in its ₹ per order that had it, before discount (price, size or pieces). Free gifts (95%+ off) and custom items (no product) are their own steps; steps under ₹10 or 5% of the move are joined as “Other small changes”. A one-off product had under 5 orders in both months. Each product’s ₹ is its share of the change in the average order; its second line shows orders and ₹ per order that had it. When one-off products carry a move that would be inside the usual swing without them, the page reads it calmly. The usual swing is how much AOV moves by chance, worked out from every order’s value. Stock days come from our own stock record. The 13-month line leaves out staff-typed orders and junk orders, so it can differ a little from the figure above. Bigger baskets: a line at 95%+ off is a gift, a line under 15% of the month’s middle order per piece is an add-on, the rest are products; orders with 2+ different products count. A card shows only when its factor moved this month. Nothing here says what caused a move: it shows what moved.${r.shopAov && r.shopAov[1] != null ? ' Shopify’s own report counts some orders (such as staff-typed ones) differently, so its figure can differ.' : ''}${r.capped && r.capped.length ? ' Some reads hit Shopify’s row limit, so lists may be short.' : ''} Read ${esc(A.dt(r.at))}.</p></details>`;
     return `${headline(r, c, stepper)}
-      <div class="aov-body${chk.length ? '' : ' one'}">${bridge(r, c)}${chk.length ? `<div class="panel" id="aov-check"><div class="panel-head"><h2>Check first</h2></div><ol class="aov-c">${chk.map((x) => `<li>${x}</li>`).join('')}</ol></div>` : ''}</div>
+      ${levers(r, c)}
       ${products(r, c)}
+      ${fullSheet(r, c)}
       ${how}`;
   }
 
   document.addEventListener('click', (e) => {
     if (!A) return;
-    const t = e.target.closest('[data-aovm], [data-aovgo], #aov-retry');
+    const t = e.target.closest('[data-aovm], [data-aovgo], [data-aovlv], [data-aovfull], [data-aovfullclose], #aov-retry');
     if (!t) return;
     const st = S();
+    if (t.dataset.aovlv) { st.aovOpen = st.aovOpen === t.dataset.aovlv ? null : t.dataset.aovlv; A.render(); if (st.aovOpen) document.getElementById('aov-dp')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); return; }
+    if (t.dataset.aovfull) { st.aovFull = t.dataset.aovfull; A.render(); return; }
+    if (t.dataset.aovfullclose) { st.aovFull = null; A.render(); return; }
     if (t.id === 'aov-retry') { delete (st.aov || {})[st.aovMonth || 'last']; A.render(); return; }
     if (t.dataset.aovgo) { document.getElementById(`aov-${t.dataset.aovgo}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' }); return; }
     st.aovMonth = t.dataset.aovm; A.render();
   });
+
+  document.addEventListener('keydown', (e) => { if (A && e.key === 'Escape' && S().aovFull) { S().aovFull = null; A.render(); } });
 
   window.SW_AOV = { init(ctx) { A = ctx; }, views: { aov: aovView }, checks, bridgeLines };
 })();

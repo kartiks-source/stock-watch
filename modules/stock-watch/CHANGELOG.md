@@ -3,6 +3,13 @@
 User-facing changes, newest first. Semver: minor when a number's rule changes or a feature lands, patch for fixes. The version in `package.json` matches the top heading. Versions before 0.9.0 were reconstructed from `docs/DEVLOG.md` on 20 Nov 2026 (no tags existed); dates are the DEVLOG dates. Per DEVLOG, nothing from 0.6.0 on has been deployed yet. Since 1.0.0-rc.1, `/health`, `/status` and the page footer show the version and the build's commit (SW-056); `test/docs.test.js` checks the top heading matches `package.json`.
 
 
+## 4.22.0 · 2026-12-03 · AOV: the year first, every factor as a card that opens its own detail
+
+- The AOV page opens on the month's average order and a 13-month line, with the same month a year earlier dashed and each month's usual swing shaded (staff-typed and junk orders left out), plus "Against Nov ’25: …".
+- "What moved it": one card per factor, shown only when it moved AOV that month — which products sold, price per product, discounts, bigger baskets (orders with 2+ products), items per order (free gifts left out; main products and add-ons apart), add-ons, free gifts, custom items, one-off big orders, staff-typed orders, new vs returning and sales channel (only when the mix matters), order sizes. The ₹ cards add up to the move.
+- Tap a card and it opens its own detail in place (like the CEO review modules): products with their share of orders and stock, ₹ per order, offers, gifts, groups, size bands. Long lists have "Full detail" on a full-screen sheet.
+- The order-size chart and the step-by-step bridge are folded into the cards.
+
 ## 4.21.1 · 2026-12-03 · AOV: test orders worth crores left out
 
 - An order worth over 50× the month's usual big order (and over ₹5 lakh) is treated as a test or junk order: left out of AOV and the "where it went" steps, and named in one grey line. One brand had ₹3–40 crore test orders that made a month read ₹1 crore.

@@ -27,6 +27,8 @@ const keys = require('./src/keys');
 const aov = require('./src/aov');   // 4.15.0 (§40): why AOV moved
 const customers = require('./src/customers');   // 4.19.0 (§42): do new buyers come back
 const custRuns = new Map();   // store|day → the running read
+const aovtrend = require('./src/aovtrend');   /* 4.22.0 (§40): AOV's 13 months */
+const trendRuns = new Map();
 const leaks = require('./src/leaks');   /* 4.20.0 (§43): where ₹ leaks */
 const leakRuns = new Map();
 const alert = require('./src/alert');
@@ -793,6 +795,16 @@ async function storeApi(req, res, url, role, id) {
   }
   /** 4.15.0 (LOGIC §40, ADR-0022): why AOV moved, one ended month against the month before. Six ShopifyQL reads a month,
    *  kept 12 h in aov.json (a closed month only moves with late edits); a store not on Shopify says so. */
+  /** 4.22.0 (LOGIC §40): the AOV page's 13 months and the year before; closed months kept in aovtrend.json */
+  if (p === '/api/aov-trend' && req.method === 'GET') {
+    const last = aov.lastClosed(dayOf(Date.now()));
+    if (aovtrend._fixture && aovtrend._fixture[here.id]) return send(res, 200, aovtrend._fixture[here.id]);
+    if (d.source !== 'live' || !keys.status().source) return send(res, 200, { ok: false, reason: 'no-shopify' });
+    const k = `${here.id}|${last}`;
+    if (!trendRuns.has(k)) trendRuns.set(k, aovtrend.get(shopify.gql, { last, write: !readOnly() }).finally(() => setTimeout(() => trendRuns.delete(k), 60e3)));
+    const r = await Promise.race([trendRuns.get(k), new Promise((ok) => setTimeout(() => ok(null), 20000))]);
+    return send(res, 200, r || { running: true });
+  }
   if (p === '/api/aov' && req.method === 'GET') {
     const last = aov.lastClosed(dayOf(Date.now())), m = url.searchParams.get('month') || last;
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(m) || m > last || m < aov.monthsOf(`${+last.slice(0, 4) - 1}-${last.slice(5)}`).b.key) return fail(res, 400, 'Pick one of the last 13 months that have ended');
