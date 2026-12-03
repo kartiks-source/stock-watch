@@ -21,7 +21,7 @@
  */
 const QL_VERSION = '2025-10';
 const Q = 'query Leaks($q: String!) { shopifyqlQuery(query: $q) { tableData { columns { name } rows } parseErrors } }';
-const OQ = 'query LeakOrders($c: String, $q: String) { orders(first: 250, after: $c, query: $q) { pageInfo { hasNextPage endCursor } nodes { createdAt cancelledAt cancelReason paymentGatewayNames customer { id } totalPriceSet { shopMoney { amount } } totalTaxSet { shopMoney { amount } } totalShippingPriceSet { shopMoney { amount } } } } }';
+const OQ = 'query LeakOrders($c: String, $q: String) { orders(first: 250, after: $c, query: $q) { pageInfo { hasNextPage endCursor } nodes { id name createdAt cancelledAt cancelReason shippingAddress { province } paymentGatewayNames customer { id } totalPriceSet { shopMoney { amount } } totalTaxSet { shopMoney { amount } } totalShippingPriceSet { shopMoney { amount } } } } }';
 const DAY = 864e5, REPLACE_DAYS = 3, MIN_CHECKOUTS = 20, DROP = 0.10, P_BAD = 0.01, NATIVE = 0.6, ORDERS_CAP = 0.8;
 const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
 const keyPlus = (k, n) => new Date(Date.parse(`${k}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10);
@@ -58,10 +58,13 @@ function analyse({ orders = [], days = [], sales = null, today, from = null }) {
     const side = o.cod ? c.cod : c.prepaid; c.orders++; side.orders++;
     if (!o.cancelled) { c.kept.n++; c.kept.amt += o.amount; continue; }
     const t = Date.parse(`${o.day}T00:00:00Z`), again = o.cust && (kept.get(o.cust) || []).some((x) => Math.abs(x - t) <= REPLACE_DAYS * DAY);
-    if (again) { c.again.n++; c.again.amt += o.amount; continue; }
-    if (o.reason === 'INVENTORY') { c.noStock.n++; c.noStock.amt += o.amount; continue; }
-    if (o.reason === 'FRAUD' || o.reason === 'STAFF') { c.skipped.n++; c.skipped.amt += o.amount; continue; }
-    side.cancelled++; side.amt += o.amount; c.lost += o.amount;
+    /* every cancelled order is listed (order number, ₹, how paid, Shopify's reason, state) so each ₹ can be checked */
+    const item = { day: o.day, id: o.id || null, name: o.name || null, amt: o.amount, cod: !!o.cod, reason: o.reason || null, state: o.state || null };
+    c.list = c.list || [];
+    if (again) { c.again.n++; c.again.amt += o.amount; c.list.push({ ...item, status: 'again' }); continue; }
+    if (o.reason === 'INVENTORY') { c.noStock.n++; c.noStock.amt += o.amount; c.list.push({ ...item, status: 'noStock' }); continue; }
+    if (o.reason === 'FRAUD' || o.reason === 'STAFF') { c.skipped.n++; c.skipped.amt += o.amount; c.list.push({ ...item, status: 'skipped' }); continue; }
+    side.cancelled++; side.amt += o.amount; c.lost += o.amount; c.list.push({ ...item, status: 'lost' });
   }
 
   /* checkout: only when Shopify sees it */
@@ -74,25 +77,29 @@ function analyse({ orders = [], days = [], sales = null, today, from = null }) {
     const sorted = days.filter((d) => d.day <= yday).sort((a, b) => (a.day < b.day ? -1 : 1));
     /* a bad day also needs fewer paid orders than usual (≤ 80% of the median of the 14 days before, bad days left out):
        more shoppers reaching checkout (retries, a campaign, bots) lowers the share without losing an order */
-    const bad = [], badSet = new Set();
+    const bad = [], badSet = new Set(), daily = [];
     for (const d of sorted) {
-      if (d.checkouts < MIN_CHECKOUTS) continue;
       const ref = sorted.filter((x) => x.day < d.day && x.day >= keyPlus(d.day, -60) && x.checkouts >= MIN_CHECKOUTS).map((x) => x.paid / x.checkouts);
       const recent = sorted.filter((x) => x.day < d.day && x.day >= keyPlus(d.day, -14) && !badSet.has(x.day)).map((x) => x.paid);
+      /* every day of the two months, with what it was measured against, so the page can show each one */
+      if (months.includes(monthOf(d.day))) daily.push({ day: d.day, checkouts: d.checkouts, paid: d.paid, rate: d.checkouts ? d.paid / d.checkouts : null, normal: ref.length >= 14 ? median(ref) : null, base: recent.length >= 7 ? median(recent) : null, bad: false, lost: 0 });
+      if (d.checkouts < MIN_CHECKOUTS) continue;
       if (ref.length < 14 || recent.length < 7) continue;
       const normal = median(ref), base = median(recent), rate = d.paid / d.checkouts;
       if (rate <= normal - DROP && binomCdf(d.paid, d.checkouts, normal) < P_BAD && d.paid <= ORDERS_CAP * base) {
         const lostOrders = Math.min(d.checkouts * normal - d.paid, base - d.paid);
         badSet.add(d.day);
         bad.push({ day: d.day, checkouts: d.checkouts, paid: d.paid, rate, normal, base, lostOrders, lost: lostOrders * per });
+        const dd = daily.find((x) => x.day === d.day); if (dd) { dd.bad = true; dd.lost = lostOrders * per; dd.lostOrders = lostOrders; }
       }
     }
     const byMonth = Object.fromEntries(months.map((m) => [m, { days: bad.filter((b) => monthOf(b.day) === m), lost: bad.filter((b) => monthOf(b.day) === m).reduce((t, b) => t + b.lost, 0) }]));
     const last = sorted.filter((d) => d.checkouts >= MIN_CHECKOUTS).slice(-61, -1).map((x) => x.paid / x.checkouts);
-    checkout = { ...checkout, per, normal: median(last), months: byMonth, yesterday: bad.find((b) => b.day === yday) || null };
+    checkout = { ...checkout, per, normal: median(last), months: byMonth, daily, yesterday: bad.find((b) => b.day === yday) || null };
   }
   /* last month is whole only when the orders read reaches its 1st; yesterday the last day of its month = no "so far" */
   const whole = !from || from <= `${prev}-01`, curDone = monthOf(keyPlus(yday, 1)) !== cur;
+  for (const m of months) cancel[m].list = (cancel[m].list || []).sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : b.amt - a.amt));
   return { ok: true, today, months, from, whole, curDone, cancel, checkout };
 }
 
@@ -119,23 +126,25 @@ async function fetch(gql, { today, dayOf }) {
       if (day < from60) continue;
       /* ₹ before GST and shipping, like every other figure in the tool */
       const m = (v) => num(v && v.shopMoney && v.shopMoney.amount);
-      orders.push({ day, cancelled: !!x.cancelledAt, reason: x.cancelReason || null, cod: /cod|cash/i.test((x.paymentGatewayNames || []).join(' ')), amount: Math.max(0, m(x.totalPriceSet) - m(x.totalTaxSet) - m(x.totalShippingPriceSet)), cust: x.customer && x.customer.id ? String(x.customer.id) : null });
+      orders.push({ id: x.cancelledAt && x.id ? String(x.id).replace(/^gid:\/\/shopify\/Order\//, '') : null, name: x.cancelledAt ? x.name || null : null, state: x.cancelledAt && x.shippingAddress ? x.shippingAddress.province || null : null, day, cancelled: !!x.cancelledAt, reason: x.cancelReason || null, cod: /cod|cash/i.test((x.paymentGatewayNames || []).join(' ')), amount: Math.max(0, m(x.totalPriceSet) - m(x.totalTaxSet) - m(x.totalShippingPriceSet)), cust: x.customer && x.customer.id ? String(x.customer.id) : null });
     }
     c = o.pageInfo && o.pageInfo.hasNextPage ? o.pageInfo.endCursor : null;
   } while (c && pages < 80);
-  return { orders, days, from: from60, sales: { orders: num(tot.orders), net: num(tot.net_sales) }, short: !!c };
+  /* the shop's admin handle, for "open in Shopify" links */
+  let shop = null; try { const sd = await gql('query { shop { myshopifyDomain } }', {}); shop = sd && sd.shop && sd.shop.myshopifyDomain ? String(sd.shop.myshopifyDomain).replace(/\.myshopify\.com$/, '') : null; } catch { /* links just don't show */ }
+  return { orders, days, shop, from: from60, sales: { orders: num(tot.orders), net: num(tot.net_sales) }, short: !!c };
 }
 async function run(gql, { today, dayOf }) {
   try {
     const f = await fetch(gql, { today, dayOf });
     const r = analyse({ ...f, today });
-    return { ...r, short: f.short, readAt: Date.now() };
+    return { ...r, shop: f.shop, short: f.short, readAt: Date.now() };
   } catch (e) { return { ok: false, error: String(e.message || e).slice(0, 300) }; }
 }
 
 /* leaks.json: the last answer per store (a side file), read again once a store day */
 let side = null;
 const file = () => side || (side = require('./sidefile').sideFile('leaks.json'));
-const VERSION = 2;
+const VERSION = 3;
 
 module.exports = { VERSION, file, analyse, fetch, run, binomCdf, keyPlus, Q, OQ, rowsOf, MIN_CHECKOUTS, DROP };

@@ -17,8 +17,9 @@
     if (x === null) return '–';   // 4.9.0 (§36): ₹ withheld on the server (can't be measured yet)
     const v = Math.round(+x || 0), a = Math.abs(v), s = v < 0 ? '−' : '';
     const one = (n) => (n >= 10 ? Math.round(n) : Math.round(n * 10) / 10).toLocaleString('en-IN');
-    if (a >= 1e7) return `${s}₹${one(a / 1e7)} Cr`;
-    if (a >= 1e5) return `${s}₹${one(a / 1e5)} lakh`;
+    /* 4.21.0: ₹99,789 is "₹1 lakh", not "₹100k" (thresholds at the rounding edge) */
+    if (a >= 9.95e6) return `${s}₹${one(a / 1e7)} Cr`;
+    if (a >= 99500) return `${s}₹${one(a / 1e5)} lakh`;
     if (a >= 1e3) return `${s}₹${one(a / 1e3)}k`;
     return `${s}₹${inr.format(a)}`;
   };

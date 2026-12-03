@@ -3,6 +3,14 @@
 User-facing changes, newest first. Semver: minor when a number's rule changes or a feature lands, patch for fixes. The version in `package.json` matches the top heading. Versions before 0.9.0 were reconstructed from `docs/DEVLOG.md` on 20 Nov 2026 (no tags existed); dates are the DEVLOG dates. Per DEVLOG, nothing from 0.6.0 on has been deployed yet. Since 1.0.0-rc.1, `/health`, `/status` and the page footer show the version and the build's commit (SW-056); `test/docs.test.js` checks the top heading matches `package.json`.
 
 
+## 4.21.0 · 2026-12-03 · Leaks: cards with the proof behind every ₹
+
+- Each leak is a card: its ₹ last month and this month so far, the top evidence (the worst checkout days; the biggest cancelled orders, linked to Shopify) and the fix.
+- "See all" opens the full detail under the cards:
+  - Cancelled orders by month, with the counted total exactly as on the card, then the orders not counted and why (placed again, fraud, staff, out of stock). 50 rows, then "Show all".
+  - Checkout: paid orders each day against the usual count (the gap is the loss), the bad days first, every day one tap away.
+- ₹99,789 now reads "₹1 lakh", not "₹100k", everywhere.
+
 ## 4.20.1 · 2026-12-03 · Leaks moves to the end of the rail; data kept across restarts
 
 - Leaks sits last on the rail, before Data.
