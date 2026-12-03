@@ -32,13 +32,16 @@
  *   compare(q, month)          both months → ladder (never throws: { ok: false, error })
  */
 const QL_VERSION = '2025-10';
-const VERSION = 3;          // bumped when the answer's shape changes: answers saved under an older one are read again
+const VERSION = 4;          // bumped when the answer's shape changes: answers saved under an older one are read again
 const Q = 'query Aov($q: String!) { shopifyqlQuery(query: $q) { tableData { columns { name } rows } parseErrors } }';
 const GIFT = 0.95;          // discount ≥ 95% of a product's gross in a month = given away free
 const NOISE_SE = 2;         // a move beyond 2 standard errors of the difference is "real"
 const TOP = 12;             // product rows sent; the rest are summed into one line
 const CAP = 10000;
 const DRAFT = 'Draft Orders';   // Shopify's channel for orders typed in by staff (often big one-off or custom orders)
+/* 4.21.1: an order worth over 50× the month's 95th-percentile order (and over ₹5 lakh) is a test or junk order (live: ₹3–40 crore
+   orders on one store), left out of AOV and the ladder so one row can't make a month read ₹1 crore */
+const JUNK_X = 50, JUNK_MIN = 5e5;
 const ONE_OFF = 5;          // a product from fewer orders than this in both months is a one-off, not a trend
 const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
 const pad = (n) => String(n).padStart(2, '0');
@@ -84,7 +87,13 @@ async function fetchWindow(q, w) {
 /** One month's numbers from its rows. Discounts arrive negative from Shopify; here d is positive ₹. */
 function sideOf(w) {
   const t = (w.tot && w.tot[0]) || {};
-  const N = num(t.orders), G = num(t.gross_sales), D = -num(t.discounts);
+  let N = num(t.orders), G = num(t.gross_sales), D = -num(t.discounts);
+  /* junk orders: found among the order rows, taken off the totals and off the product row that carries them (the biggest) */
+  const ov = (w.ord || []).filter((r) => num(r.orders) > 0).map((r) => num(r.gross_sales) + num(r.discounts)).sort((a, b) => a - b);
+  const p95 = ov.length ? ov[Math.min(ov.length - 1, Math.floor(ov.length * 0.95))] : 0, cut = Math.max(JUNK_MIN, JUNK_X * p95);
+  const junkRows = ov.length >= 20 ? (w.ord || []).filter((r) => num(r.orders) > 0 && num(r.gross_sales) + num(r.discounts) > cut) : [];
+  const junk = { n: junkRows.length, g: junkRows.reduce((x, r) => x + num(r.gross_sales), 0), d: junkRows.reduce((x, r) => x - num(r.discounts), 0) };
+  if (junk.n) { N -= junk.n; G -= junk.g; D -= junk.d; }
   const prods = new Map(); let pg = 0, pd = 0, giftNet = 0, giftD = 0;
   for (const r of w.prod || []) {
     const o = num(r.orders), g = num(r.gross_sales), d = -num(r.discounts), k = r.product_title == null ? '' : String(r.product_title).trim();
@@ -92,13 +101,14 @@ function sideOf(w) {
     const pid = r.product_id == null ? '' : String(r.product_id).replace(/^gid:\/\/shopify\/Product\//, ''), key = pid || k;   // 4.17.0: one row per Shopify product id (titles can repeat)
     const p = prods.get(key) || { k, pid, o: 0, g: 0, d: 0 }; p.o += o; p.g += g; p.d += d; prods.set(key, p);
   }
+  if (junk.n) { let left = junk.g, leftD = junk.d; for (const p of [...prods.values()].sort((a, b) => b.g - a.g)) { if (left <= 0) break; const take = Math.min(p.g, left), share = left ? take / left : 0, td = Math.min(p.d, leftD * share); p.g -= take; p.d -= td; left -= take; leftD -= td; } }
   for (const p of prods.values()) { pg += p.g; pd += p.d; if (p.g > 0 && p.d >= GIFT * p.g) { giftNet += p.g - p.d; giftD += p.d; p.gift = true; } }
   /* paidD = discounts on paid products only; custom = (gross − discount) of everything not on a product row. Exact: G − D = Σ products g
      − paidD + giftNet + custom. (Shopify's product rows carry every order-level discount spread over lines, checked on 3 stores.) */
-  const ords = (w.ord || []).filter((r) => num(r.orders) > 0).map((r) => ({ v: num(r.gross_sales) + num(r.discounts), draft: r.sales_channel === DRAFT, day: r.day == null ? '' : String(r.day).slice(0, 10) }));
+  const ords = (w.ord || []).filter((r) => num(r.orders) > 0 && !junkRows.includes(r)).map((r) => ({ v: num(r.gross_sales) + num(r.discounts), draft: r.sales_channel === DRAFT, day: r.day == null ? '' : String(r.day).slice(0, 10) }));
   const byDay = new Map(); for (const o of ords) { if (!o.day) continue; const x = byDay.get(o.day) || { n: 0, v: 0 }; x.n++; x.v += o.v; byDay.set(o.day, x); }
   const daily = [...byDay.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([d, x]) => ({ d: +d.slice(8, 10), n: x.n, aov: x.v / x.n }));
-  return { N, G, D, net: G - D, aov: N ? (G - D) / N : 0, shopAov: t.average_order_value == null ? null : num(t.average_order_value), prods, giftNet, otherG: (G - pg) - (D - pd), paidD: pd - giftD, vals: ords.map((x) => x.v), store: ords.filter((x) => !x.draft).map((x) => x.v), drafts: ords.filter((x) => x.draft).map((x) => x.v), daily, prodOrders: [...prods.values()].reduce((t, p) => t + p.o, 0) };
+  return { junk, N, G, D, net: G - D, aov: N ? (G - D) / N : 0, shopAov: t.average_order_value == null ? null : num(t.average_order_value), prods, giftNet, otherG: (G - pg) - (D - pd), paidD: pd - giftD, vals: ords.map((x) => x.v), store: ords.filter((x) => !x.draft).map((x) => x.v), drafts: ords.filter((x) => x.draft).map((x) => x.v), daily, prodOrders: [...prods.values()].reduce((t, p) => t + p.o, 0) };
 }
 const varOf = (v) => { if (v.length < 2) return 0; const m = v.reduce((s, x) => s + x, 0) / v.length; return v.reduce((s, x) => s + (x - m) ** 2, 0) / (v.length - 1); };
 const median = (v) => { if (!v.length) return 0; const s = [...v].sort((x, y) => x - y), h = s.length >> 1; return s.length % 2 ? s[h] : (s[h - 1] + s[h]) / 2; };
@@ -175,7 +185,7 @@ function ladder(wa, wb) {
     return [...new Set([...a.keys(), ...b.keys()])].map((k) => ({ k, perOrder: [a.get(k) || 0, b.get(k) || 0], change: (b.get(k) || 0) - (a.get(k) || 0) })).sort((p, q) => Math.abs(q.change) - Math.abs(p.change)).slice(0, 5);
   })();
   return {
-    ok: true, months: [wa.key, wb.key], orders: [A.N, B.N], sales: [A.net, B.net], aov: [A.aov, B.aov], median: [median(A.vals), median(B.vals)], delta,
+    ok: true, months: [wa.key, wb.key], junk: [A.junk, B.junk], orders: [A.N, B.N], sales: [A.net, B.net], aov: [A.aov, B.aov], median: [median(A.vals), median(B.vals)], delta,
     terms: { reach, spend, discount, gifts, other }, gap,
     noise: band == null ? null : { band, real: Math.abs(delta) > band, n: [n0, n1] }, drafts,
     rows: rows.slice(0, TOP), rest: restSum, products: rows.length,

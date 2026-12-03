@@ -3,6 +3,10 @@
 User-facing changes, newest first. Semver: minor when a number's rule changes or a feature lands, patch for fixes. The version in `package.json` matches the top heading. Versions before 0.9.0 were reconstructed from `docs/DEVLOG.md` on 20 Nov 2026 (no tags existed); dates are the DEVLOG dates. Per DEVLOG, nothing from 0.6.0 on has been deployed yet. Since 1.0.0-rc.1, `/health`, `/status` and the page footer show the version and the build's commit (SW-056); `test/docs.test.js` checks the top heading matches `package.json`.
 
 
+## 4.21.1 · 2026-12-03 · AOV: test orders worth crores left out
+
+- An order worth over 50× the month's usual big order (and over ₹5 lakh) is treated as a test or junk order: left out of AOV and the "where it went" steps, and named in one grey line. One brand had ₹3–40 crore test orders that made a month read ₹1 crore.
+
 ## 4.21.0 · 2026-12-03 · Leaks: cards with the proof behind every ₹
 
 - Each leak is a card: its ₹ last month and this month so far, the top evidence (the worst checkout days; the biggest cancelled orders, linked to Shopify) and the fix.

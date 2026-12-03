@@ -147,3 +147,14 @@ test('ladder rows carry the Shopify product id; two products with one title stay
   const r = AOV.ladder(a, b);
   assert.deepEqual(r.rows.map((x) => x.pid).sort(), ['11', '12']); close(r.gap, 0, 'gap');
 });
+
+test('4.21.1: a junk order worth crores is left out of AOV and the ladder still adds up', () => {
+  const A = require('../src/aov');
+  const ord = (vals) => vals.map((v, i) => ({ order_id: String(i), orders: 1, gross_sales: v, discounts: 0, sales_channel: 'Online Store', day: '2026-01-05' }));
+  const month = (key, vals) => { const G = vals.reduce((t, v) => t + v, 0); return { key, tot: [{ orders: vals.length, gross_sales: G, discounts: 0 }], prod: [{ product_title: 'Rug', product_id: '1', orders: vals.length, gross_sales: G, discounts: 0 }], ord: ord(vals), chan: [], who: [], offer: [], type: [] }; };
+  const base = Array.from({ length: 40 }, (_, i) => 4000 + (i % 5) * 200);
+  const r = A.ladder(month('2025-12', base), month('2026-01', [...base, 30000000]));
+  assert.equal(r.junk[1].n, 1);
+  assert.ok(Math.abs(r.aov[1] - r.aov[0]) < 1, `AOV ${r.aov[1]} vs ${r.aov[0]}`);
+  assert.equal(r.orders[1], 40);
+});

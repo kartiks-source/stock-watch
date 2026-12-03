@@ -93,7 +93,9 @@
     if (real && offs.length && share >= 0.4) notes.push(share >= 0.95 ? `All of the ${d < 0 ? 'drop' : 'rise'} comes from ${offs.length} one-off product${offs.length === 1 ? '' : 's'} (under 5 orders each): single orders, not a trend.` : `${Math.round(share * 10)} in 10 rupees of the ${d < 0 ? 'drop' : 'rise'} are ${offs.length} one-off product${offs.length === 1 ? '' : 's'} (under 5 orders each): single orders, not a trend.`);
     const dr = r.drafts;
     if (dr && Math.max(...dr.share) >= 0.1 && dr.store && dr.store.delta != null) notes.push(`Staff-typed (draft) orders were ${Math.round(Math.max(...dr.share) * 100)}% of sales. Without them: ${rsx(dr.store.aov[0])} → <b>${rsx(dr.store.aov[1])}</b>, ${dr.store.real == null ? 'too few to test' : dr.store.real ? 'still more than the usual swing' : 'inside the usual swing'}.`);
-    const shop = r.shopAov && r.shopAov[1] != null && Math.abs(r.shopAov[1] - r.aov[1]) >= Math.max(5, 0.005 * r.aov[1]) ? `<p class="muted small">Shopify’s own report says ${rsx(r.shopAov[1])}: it counts some orders differently (see How it’s counted).</p>` : '';
+    const jk = (r.junk || []).map((j, i) => (j && j.n ? `${j.n} in ${i ? cur : prev}` : '')).filter(Boolean);
+    const shop = jk.length ? `<p class="muted small">Left out: test or junk orders worth crores (${jk.join(', ')}). Shopify’s own report still counts them.</p>`
+      : r.shopAov && r.shopAov[1] != null && Math.abs(r.shopAov[1] - r.aov[1]) >= Math.max(5, 0.005 * r.aov[1]) ? `<p class="muted small">Shopify’s own report says ${rsx(r.shopAov[1])}: it counts some orders differently (see How it’s counted).</p>` : '';
     return `<section class="panel aov-hero${c.real ? '' : ' aov-calm'}"><div class="hl">${stepper}
         <p class="aov-eye">Average order value</p>
         <h1 class="hn"><b>${rsx(r.aov[1])}</b><span class="was">was ${rsx(r.aov[0])}</span><span class="sr">AOV ${d0 ? 'no change' : `${d < 0 ? 'down' : 'up'} ${rsx(d)}`} vs ${prev}</span></h1>
