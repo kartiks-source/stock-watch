@@ -27,6 +27,8 @@ const keys = require('./src/keys');
 const aov = require('./src/aov');   // 4.15.0 (§40): why AOV moved
 const customers = require('./src/customers');   // 4.19.0 (§42): do new buyers come back
 const custRuns = new Map();   // store|day → the running read
+const leaks = require('./src/leaks');   /* 4.20.0 (§43): where ₹ leaks */
+const leakRuns = new Map();
 const alert = require('./src/alert');
 const shopify = require('./src/shopify');
 const backup = require('./src/backup');
@@ -810,6 +812,29 @@ async function storeApi(req, res, url, role, id) {
   }
   /** 4.19.0 (LOGIC §42, ADR-0023): Customers. 15 months of ShopifyQL by customer id, worked out once a store day and kept in
    *  customers.json; while it is being read the page polls (running:true). Product pictures come from our own catalog. */
+  /** 4.20.0 (LOGIC §43, ADR-0024): Leaks. Cancelled orders (last 60 days), checkout failure days, best sellers' stock-outs,
+   *  this month and last; worked out once a store day (leaks.json); a store not on Shopify says so. */
+  if (p === '/api/leaks' && req.method === 'GET') {
+    const day = TZ.dayKey(Date.now(), TZ.zoneOf(d.settings));
+    const stockOf = (r) => {
+      if (!r || !r.ok) return r;
+      try {
+        const b = brandPayload() || {}, show = !!(b.gate && b.gate.now && b.gate.now.best && b.gate.now.best.show);
+        const ms = Object.fromEntries((b.months || []).filter((m) => r.months.includes(m.key)).map((m) => [m.key, m.best && m.best.lost != null ? m.best.lost : null]));
+        return { ...r, stock: { show, months: ms } };
+      } catch { return { ...r, stock: { show: false, months: {} } }; }
+    };
+    const fx = leaks._fixture && leaks._fixture[here.id];
+    if (fx) return send(res, 200, { ok: true, day, leaks: fx.stock ? fx : stockOf(fx) });
+    const saved = leaks.file().read() || {};
+    if (saved.v === leaks.VERSION && saved.day === day && saved.r) return send(res, 200, { ok: true, day, leaks: stockOf(saved.r) });
+    if (d.source !== 'live' || !keys.status().source) return send(res, 200, { ok: true, day, leaks: { ok: false, reason: 'no-shopify' } });
+    const k = `${here.id}|${day}`, zone = TZ.zoneOf(d.settings);
+    if (!leakRuns.has(k)) leakRuns.set(k, leaks.run(shopify.gql, { today: day, dayOf: (t) => TZ.dayKey(t, zone) }).then((r) => { if (r.ok && !readOnly()) leaks.file().write({ v: leaks.VERSION, day, r }); return r; }).finally(() => setTimeout(() => leakRuns.delete(k), 60e3)));
+    const r = await Promise.race([leakRuns.get(k), new Promise((ok) => setTimeout(() => ok(null), 20000))]);
+    if (!r) return send(res, 200, { ok: true, day, running: true, leaks: saved.r ? stockOf(saved.r) : null });
+    return send(res, 200, { ok: true, day, leaks: stockOf(r) });
+  }
   if (p === '/api/customers' && req.method === 'GET') {
     const fx = customers._fixture && customers._fixture[here.id];   // tests and screenshots: a saved answer per store
     const day = TZ.dayKey(Date.now(), TZ.zoneOf(d.settings));

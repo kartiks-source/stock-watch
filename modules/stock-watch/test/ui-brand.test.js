@@ -42,7 +42,7 @@ const sideways = (pg) => pg.evaluate(() => document.documentElement.scrollWidth 
 test('1440: the Brand report is home, month first: bar, headline, three tiles, the list adds up, Past months, the 12 months, CSV', opts, async () => {
   const pg = await open(1440, 900, '/?store=sammsara-demo', '#view .brand-h h1');
   assert.equal(await pg.getAttribute('#tabs a.on', 'data-view'), 'brand');
-  assert.deepEqual(await pg.$$eval('#tabs a .rl', (a) => a.map((x) => x.textContent)), ['Brand report', 'Out now', 'Ads: push / pause', 'Restock list', 'All products', 'AOV: why it moved', 'Customers: who comes back']);
+  assert.deepEqual(await pg.$$eval('#tabs a .rl', (a) => a.map((x) => x.textContent)), ['Leaks: ₹ lost', 'Brand report', 'Out now', 'Ads: push / pause', 'Restock list', 'All products', 'AOV: why it moved', 'Customers: who comes back']);
   const j = await (await fetch(`${base}/api/brand?store=sammsara-demo`)).json(), ms = j.months.filter((m) => m.days), cur = ms.find((m) => m.key === j.home.defaultMonth);
   assert.equal(await pg.getAttribute('.scope button.on', 'data-scope'), 'best', 'Best sellers by default');
   assert.match(await pg.textContent('#mname'), cur.closed ? /^\w+ \d{4}$/ : /^\w+ \d{4} · so far, 1–\d+ \w{3}$/);
@@ -142,7 +142,7 @@ test('product cell: picture left (lazy, alt = name), code, Open in Shopify / Vie
 
 test('390: Brand report, Best sellers now and Ads usable on a phone, no sideways scroll; short rail names; 44 px links', opts, async () => {
   const pg = await open(390, 844, '/?store=sammsara-demo#brand', '#view .brand-h h1');
-  assert.deepEqual(await pg.$$eval('#tabs a .rs', (a) => a.filter((x) => getComputedStyle(x).display !== 'none').map((x) => x.textContent)), ['Report', 'Out now', 'Ads', 'Restock', 'Products', 'AOV', 'Customers']);
+  assert.deepEqual(await pg.$$eval('#tabs a .rs', (a) => a.filter((x) => getComputedStyle(x).display !== 'none').map((x) => x.textContent)), ['Leaks', 'Report', 'Out now', 'Ads', 'Restock', 'Products', 'AOV', 'Customers']);
   assert.equal(await sideways(pg), 0, 'brand');
   /* 4.2.0: the month bar sticks; four small tiles, two by two (4.6.0); rows are two-line cards with the day strip full width; Past months = Month, %, Missed */
   const lay = await pg.evaluate(async () => {
@@ -265,7 +265,7 @@ test('1440: the switch: Best sellers by default, every part follows, remembered;
   const line = await pg.textContent('#scope-line');
   const rb = await (await fetch(`${base}/api/report?days=${pd}&best=1&store=sammsara-demo`)).json();   // 4.2.0: All products opens on This month
   assert.ok(Math.abs(rb.totals.lost - bestCounted) <= rb.products.length, `best=1 total ${rb.totals.lost} = its rows ${bestCounted}`);
-  { const m = line.replace(/,/g, '').match(/^₹([\d.]+)\s*(lakh|Cr|k)? missed · best sellers/), v = m ? +m[1] * ({ lakh: 1e5, Cr: 1e7, k: 1e3 }[m[2]] || 1) : NaN; assert.ok(Math.abs(v - rb.totals.lost) <= Math.max(rb.totals.lost * 0.006, 600), `${line} vs ${rb.totals.lost}`); }   // 4.13.0: one decimal, like the brand tiles
+  { const m = line.replace(/,/g, '').match(/^₹([\d.]+)\s*(lakh|Cr|k)? missed · best sellers/), v = m ? +m[1] * ({ lakh: 1e5, Cr: 1e7, k: 1e3 }[m[2]] || 1) : NaN; assert.ok(Math.abs(v - rb.totals.lost) <= ({ lakh: 5000, Cr: 50000, k: 50 }[m && m[2]] || 1) + 1, `${line} vs ${rb.totals.lost}`); }   // 4.13.0: one decimal, like the brand tiles; 4.20.0: within half a shown step (₹5.1 lakh = ₹5.05–5.15 lakh)
   assert.match(line, /\d+ \w{3} – \d+ \w{3}$/);
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } }), p2 = await ctx.newPage();
   await p2.goto(`${base}/?store=sammsara-demo&view=all#brand`); await p2.waitForSelector('.brand-h h1');
@@ -361,7 +361,7 @@ test('1440: All products: This month by default; Last month is the month before 
   const r = await (await fetch(`${base}/api/report?days=${m}-01..${last}&best=1&store=sammsara-demo`)).json();
   assert.equal(r.moneyThrough ?? last, last);
   const rs = (x) => { const v = Math.round(x), a = Math.abs(v); const one = (n) => (n >= 10 ? Math.round(n) : Math.round(n * 10) / 10).toLocaleString('en-IN'); return a >= 1e7 ? `₹${one(a / 1e7)} Cr` : a >= 1e5 ? `₹${one(a / 1e5)} lakh` : a >= 1e3 ? `₹${one(a / 1e3)}k` : `₹${a}`; };
-  { const t = await pg.textContent('#scope-line'), m = t.replace(/,/g, '').match(/₹([\d.]+)\s*(lakh|Cr|k)? missed/), v = m ? +m[1] * ({ lakh: 1e5, Cr: 1e7, k: 1e3 }[m[2]] || 1) : NaN; assert.ok(Math.abs(v - r.totals.lost) <= Math.max(r.totals.lost * 0.006, 600), `${t} vs ${r.totals.lost}`); }   // 4.13.0: one decimal, like the brand tiles
+  { const t = await pg.textContent('#scope-line'), m = t.replace(/,/g, '').match(/₹([\d.]+)\s*(lakh|Cr|k)? missed/), v = m ? +m[1] * ({ lakh: 1e5, Cr: 1e7, k: 1e3 }[m[2]] || 1) : NaN; assert.ok(Math.abs(v - r.totals.lost) <= ({ lakh: 5000, Cr: 50000, k: 50 }[m && m[2]] || 1) + 1, `${t} vs ${r.totals.lost}`); }   // 4.13.0: one decimal, like the brand tiles
   await pg.click('.top .range button[data-days="90"]'); await pg.waitForSelector('.top .range button.on[data-days="90"]');
   assert.equal(await sideways(pg), 0);
   const ph = await open(390, 844, '/?store=sammsara-demo#products', '#scope-line');

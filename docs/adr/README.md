@@ -27,3 +27,4 @@ One file per decision, Nygard format (`0000-template.md`). Number in order; neve
 | 0021 | A rough range for a group blocked because the guess runs high | Accepted |
 | 0022 | AOV: why it moved, as a page inside Stock-out Watch | Accepted |
 | 0023 | Customers: who comes back, as a page; the Lab removed | Accepted |
+| 0024 | Leaks: where a brand loses ₹ it could have kept, as the first page | Accepted |

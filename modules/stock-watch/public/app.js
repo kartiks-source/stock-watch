@@ -1079,16 +1079,16 @@
   /* ---------- render + events ---------- */
   /* 1.4.0: the agency's pages first (public/brand.js): Brand report (home), Best sellers now, Ads; then Restock list
      (reorder), All products, Data. Overview and Stock-outs stay reachable by their links (#overview, #stockouts). */
-  const VIEWS = { ...(window.SW_BRAND ? SW_BRAND.views : {}), ...(window.SW_AOV ? SW_AOV.views : {}), ...(window.SW_CUST ? SW_CUST.views : {}), ...(AGENCY ? {} : { overview, reorder, stockouts }), products, data: dataView };   // 1.5.0: the brand owner's pages are off
+  const VIEWS = { ...(window.SW_BRAND ? SW_BRAND.views : {}), ...(window.SW_AOV ? SW_AOV.views : {}), ...(window.SW_CUST ? SW_CUST.views : {}), ...(window.SW_LEAKS ? SW_LEAKS.views : {}), ...(AGENCY ? {} : { overview, reorder, stockouts }), products, data: dataView };   // 1.5.0: the brand owner's pages are off
   const HOME = window.SW_BRAND ? 'brand' : 'overview';
-  const NO_PERIOD = new Set(['brand', 'best', 'ads', 'aov', 'customers']);   // 4.15.0: AOV has its own month   // 12 months / now: the period buttons don't apply
+  const NO_PERIOD = new Set(['brand', 'best', 'ads', 'aov', 'customers', 'leaks']);   // 4.15.0: AOV has its own month   // 12 months / now: the period buttons don't apply
   function render() {
     if (!state.report) return;
     if (state.view === 'data' && viewOnly()) { state.view = HOME; history.replaceState(null, '', `#${HOME}`); }
     document.body.classList.toggle('no-period', NO_PERIOD.has(state.view));
     $$('#tabs a').forEach((a) => a.classList.toggle('on', a.dataset.view === state.view));
     $('#view').classList.toggle('calm', !render._animate); render._animate = false;   // bars animate when a page opens, not on every filter or keystroke
-    if (window.SW_BRAND) SW_BRAND.paintScope(state.view === 'data' || state.view === 'aov' || state.view === 'customers');   // 4.15.0: AOV is the whole shop
+    if (window.SW_BRAND) SW_BRAND.paintScope(state.view === 'data' || state.view === 'aov' || state.view === 'customers' || state.view === 'leaks');   // 4.15.0: AOV is the whole shop
     $('#view').innerHTML = (VIEWS[state.view] || VIEWS[HOME])() + (viewOnly() ? '<form class="phone-only" method="post" action="/logout"><button class="btn ghost" type="submit">Sign out</button></form>' : '');
     if (narrow()) {   // M3: phones scroll the chips row sideways; keep the active chip in view (pure DOM: the page doesn't move)
       const on = $('.wrap > .toolbar .chips .on');
@@ -1348,6 +1348,7 @@
   window.SW_BRAND?.init({ state, api, esc, inr, table, nameCell, saveCsv, copy, toast, render, reload: () => reloadReport({ keepBrand: true }).catch((e) => toast(e.message)), status, dateShort, dt, viewOnly, rate });   // 1.4.0 (brand.js)
   window.SW_AOV?.init({ state, api, esc, render, dt });   // 4.15.0 (aov.js)
   window.SW_CUST?.init({ state, api, esc, render, dt });   // 4.19.0 (customers.js)
+  window.SW_LEAKS?.init({ state, api, esc, render, dt });   // 4.20.0 (leaks.js)
   window.SW_MONEY?.init({ state, api, toast, money, esc, inr, storeUrl, copy, viewOnly, dateShort, render, reload: reloadReport });   // Sprint 3 A-money (money.js)
   window.SW_ROLES?.start(state);   // land on the chosen role's home page (SW-020)
   load().catch((e) => { $('#view').innerHTML = `<p class="pad">Couldn’t load: ${esc(e.message)}</p>`; });

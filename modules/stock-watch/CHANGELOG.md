@@ -3,6 +3,15 @@
 User-facing changes, newest first. Semver: minor when a number's rule changes or a feature lands, patch for fixes. The version in `package.json` matches the top heading. Versions before 0.9.0 were reconstructed from `docs/DEVLOG.md` on 20 Nov 2026 (no tags existed); dates are the DEVLOG dates. Per DEVLOG, nothing from 0.6.0 on has been deployed yet. Since 1.0.0-rc.1, `/health`, `/status` and the page footer show the version and the build's commit (SW-056); `test/docs.test.js` checks the top heading matches `package.json`.
 
 
+## 4.20.0 · 2026-12-03 · Leaks: where ₹ is lost, first on the rail
+
+- New first page **Leaks: ₹ lost**: money the brand lost last month and this month so far, ranked, each with its fix:
+  - **Checkout failing on some days** (brands on Shopify's own checkout): days when far fewer shoppers than normal paid at checkout, with the ₹ lost; a red alarm when it happened yesterday, with what to check that day.
+  - **Cancelled orders**, not counting orders the customer placed again, split COD and prepaid; when COD cancels far more, the fix is to confirm COD orders on WhatsApp and nudge to prepaid.
+  - **Best sellers out of stock**, the same figure as the brand report.
+  - Leaks Shopify can't see for a brand (an outside checkout app) are named, with where to look.
+- Fixed two date-dependent checks in the brand page tests (a shown "₹5.1 lakh" may be ₹5,000 off the exact figure).
+
 ## 4.19.0 · 2026-12-02 · Customers: who comes back; AOV page rebuilt; Lab removed
 
 - New rail item **Customers: who comes back**, for setting what an ad may pay to win a buyer:
