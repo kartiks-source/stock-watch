@@ -160,3 +160,21 @@ test('AOV page: a product’s empty days sit on its row as a chip; an unreliable
     assert.match(await page.innerText('#aov-products'), /\? = our stock count/);
   } finally { await page.close(); }
 });
+
+test('4.23.0: the shared period bar drives AOV (any period against the same days before); Out now greys it with a reason', opts, async () => {
+  save(REAL); AOV._fixture = { 'sammsara-demo': REAL };
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  try {
+    await page.goto(`${base}/?store=sammsara-demo#aov`); await page.waitForSelector('#aov-levers', { state: 'attached' });
+    await page.click('.top .range button[data-days="30"]');
+    await page.waitForFunction(() => / vs \d/.test(document.querySelector('.aov-step .mname').textContent), null, { timeout: 15000 });
+    const lab = await page.textContent('.aov-step .mname');
+    assert.match(lab, /^\d{1,2} \w{3}–\d{1,2} \w{3} vs \d{1,2} \w{3}–\d{1,2} \w{3}$/, lab);
+    assert.equal(await page.$eval('.top .range button[data-days="30"]', (b) => b.classList.contains('on')), true);
+    await page.click('.aov-step .mstep[aria-label="Last whole month"]');
+    await page.waitForFunction(() => /^\w{3} vs \w{3}/.test(document.querySelector('.aov-step .mname').textContent), null, { timeout: 15000 });
+    await page.goto(`${base}/?store=sammsara-demo#best`); await page.waitForSelector('.top .range button');
+    assert.deepEqual(await page.$$eval('.top .range button', (b) => b.filter((x) => !x.disabled).length), 0, 'Out now: every period greyed');
+    assert.match(await page.getAttribute('.top .range button[data-days="month"]', 'title'), /today’s stock/);
+  } finally { AOV._fixture = null; await page.close(); }
+});

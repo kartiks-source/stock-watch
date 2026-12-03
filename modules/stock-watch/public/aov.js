@@ -25,12 +25,21 @@
   const LOADING = '<p class="muted pad">Reading two months of sales from Shopify (about 20 seconds).</p>';
   const nameOf = (p) => esc(p.k || 'Custom items (no product)');
 
-  async function load(m) {
+  /* 4.23.0: the shared period bar drives the page. A whole closed month (Last month, or ◀ ▶) is that month against the month
+     before; any other period (This month, 30 or 90 days, Custom) is against the same number of days just before it. */
+  const lastDayOf = (m) => new Date(Date.UTC(+m.slice(0, 4), +m.slice(5, 7), 0)).getUTCDate();
+  function modeOf() {
+    const p = String(A.state.days || ''), mm = p.match(/^(\d{4}-\d{2})-01\.\.(\d{4}-\d{2})-(\d{2})$/);
+    if (mm && mm[1] === mm[2] && +mm[3] === lastDayOf(mm[1])) return { key: mm[1], month: mm[1] };
+    return p ? { key: `p:${p}`, period: p } : { key: 'last' };
+  }
+  const monthRange = (m) => `${m}-01..${m}-${String(lastDayOf(m)).padStart(2, '0')}`;
+  async function load(mode) {
     const st = S(); st.aov = st.aov || {};
-    const key = m || 'last';
+    const key = mode.key;
     if (st.aov[key]) return st.aov[key];
     st.aov[key] = { loading: true };
-    try { const j = await A.api(`/api/aov${m ? `?month=${m}` : ''}`); st.aov[key] = j; st.aov[j.month] = j; if (!st.aovMonth) st.aovMonth = j.month; }
+    try { const j = await A.api(`/api/aov${mode.period ? `?period=${encodeURIComponent(mode.period)}` : mode.month ? `?month=${mode.month}` : ''}`); st.aov[key] = j; if (j.month) st.aov[j.month] = j; }
     catch (e) { st.aov[key] = { error: e.message }; }
     if (S().view === 'aov') A.render();
     return st.aov[key];
@@ -45,7 +54,7 @@
   /** Up to 3 lines to check, each from a number on the page and ending in what to do. Empty when the move is within the swing. */
   function checks(r, hot) {
     if (!hot) return [];
-    const { big } = pushers(r), prev = mShort(r.months[0]), cur = mShort(r.months[1]), down = r.delta < 0, out = [];
+    const { big } = pushers(r), prev = r.labels ? r.labels[0] : mShort(r.months[0]), cur = r.labels ? r.labels[1] : mShort(r.months[1]), down = r.delta < 0, out = [];
     for (const p of r.rows || []) {
       if (p.oneOff || !big(p.total)) continue;
       const o = p.out, b = o && o.trust ? o.b : null, n = `<b>${nameOf(p)}</b>`, v = Math.abs(p.total);
@@ -278,16 +287,17 @@
   }
 
   function aovView() {
-    const st = S(), m = st.aovMonth, j = (st.aov || {})[m || 'last'];
-    if (!j) { load(m); return LOADING; }
+    const st = S(), mode = modeOf(), j = (st.aov || {})[mode.key];
+    if (!j) { load(mode); return LOADING; }
     if (j.loading) return LOADING;
     if (j.error) return `<section class="headline"><h1>Couldn’t read AOV.</h1><p>${esc(j.error)}</p><p><button class="btn" id="aov-retry">Try again</button></p></section>`;
     const r = j.aov || {};
-    const pv = step(j.month, -1), nx = step(j.month, 1);
-    const stepper = `<div class="mstep-g aov-step"><button class="mstep" data-aovm="${pv}" ${pv >= step(j.last, -12) ? '' : 'disabled'} aria-label="Month before">◀</button><span class="mname" aria-live="polite">${pv.slice(0, 4) === j.month.slice(0, 4) ? `${mShort(j.month)} vs ${mShort(pv)} ${j.month.slice(0, 4)}` : `${mShort(j.month)} ${j.month.slice(0, 4)} vs ${mShort(pv)} ${pv.slice(0, 4)}`}</span><button class="mstep" data-aovm="${nx}" ${nx <= j.last ? '' : 'disabled'} aria-label="Month after">▶</button></div>`;
+    const pl = r.labels;
+    const stepper = j.month ? (() => { const pv = step(j.month, -1), nx = step(j.month, 1); return `<div class="mstep-g aov-step"><button class="mstep" data-aovm="${pv}" ${pv >= step(j.last, -12) ? '' : 'disabled'} aria-label="Month before">◀</button><span class="mname" aria-live="polite">${pv.slice(0, 4) === j.month.slice(0, 4) ? `${mShort(j.month)} vs ${mShort(pv)} ${j.month.slice(0, 4)}` : `${mShort(j.month)} ${j.month.slice(0, 4)} vs ${mShort(pv)} ${pv.slice(0, 4)}`}</span><button class="mstep" data-aovm="${nx}" ${nx <= j.last ? '' : 'disabled'} aria-label="Month after">▶</button></div>`; })()
+      : `<div class="mstep-g aov-step"><button class="mstep" data-aovm="${j.last}" aria-label="Last whole month">◀</button><span class="mname" aria-live="polite">${pl ? `${esc(pl[1])} vs ${esc(pl[0])}` : 'This period'}</span><button class="mstep" disabled aria-label="Later">▶</button></div>`;
     if (!r.ok) {
-      const h = r.reason === 'no-shopify' ? 'AOV needs Shopify’s sales reports.' : r.reason === 'no-orders' ? 'No orders in one of the two months.' : 'Couldn’t read AOV.';
-      const p = r.reason === 'no-shopify' ? 'This store isn’t pulled from Shopify yet. Ask the brand for a Shopify read-only access key, then add it on the Data page.' : r.reason === 'no-orders' ? 'Pick another month.' : esc(r.error || '');
+      const h = r.reason === 'no-shopify' ? 'AOV needs Shopify’s sales reports.' : r.reason === 'no-orders' ? 'No orders in one of the two periods.' : r.reason === 'no-days' ? 'No whole day in this period yet.' : 'Couldn’t read AOV.';
+      const p = r.reason === 'no-shopify' ? 'This store isn’t pulled from Shopify yet. Ask the brand for a Shopify read-only access key, then add it on the Data page.' : r.reason === 'no-orders' || r.reason === 'no-days' ? 'Pick another period in the bar above.' : esc(r.error || '');
       return `<section class="headline"><h1>${h}</h1>${p ? `<p>${p}</p>` : ''}${r.error ? '<p><button class="btn" id="aov-retry">Try again</button></p>' : ''}</section><div class="monthbar">${stepper}</div>`;
     }
     const capped = (r.capped || []).includes('ord'), noBand = !r.noise, real = !!(r.noise && r.noise.real);
@@ -297,8 +307,8 @@
     const offSum = (r.rows || []).filter((p) => p.oneOff).reduce((t, p) => t + p.total, 0);
     const oneOffMove = real && !storeReal && !!r.noise && Math.round(offSum) !== 0 && Math.sign(offSum) === Math.sign(r.delta) && Math.abs(r.delta - offSum) < r.noise.band;
     /* 4.22.0: the headline is read on all orders; staff-typed orders that change the picture get their own note and card */
-    const c = { real: real && !oneOffMove, oneOffMove, noBand, capped, prev: mShort(r.months[0]), cur: mShort(r.months[1]) };
-    const tr = trendOf(j.month); c.trend = tr.svg; c.yoy = tr.yoy;
+    const c = { real: real && !oneOffMove, oneOffMove, noBand, capped, prev: r.labels ? r.labels[0] : mShort(r.months[0]), cur: r.labels ? r.labels[1] : mShort(r.months[1]) };
+    const tr = trendOf(j.month || ''); c.trend = tr.svg; c.yoy = j.month ? tr.yoy : '';
     const how = `<details class="how" id="aov-how"><summary>How it’s counted</summary><p class="muted small">AOV = (sales − discounts) ÷ orders, before tax and shipping. The steps add up to the move${Math.abs(r.gap) >= 1 ? `, except ${rsx(r.gap)} we can’t place` : ''}. “Mix of products” = the change in the share of orders that had each product; “spent per product” = the change in its ₹ per order that had it, before discount (price, size or pieces). Free gifts (95%+ off) and custom items (no product) are their own steps; steps under ₹10 or 5% of the move are joined as “Other small changes”. A one-off product had under 5 orders in both months. Each product’s ₹ is its share of the change in the average order; its second line shows orders and ₹ per order that had it. When one-off products carry a move that would be inside the usual swing without them, the page reads it calmly. The usual swing is how much AOV moves by chance, worked out from every order’s value. Stock days come from our own stock record. The 13-month line leaves out staff-typed orders and junk orders, so it can differ a little from the figure above. Bigger baskets: a line at 95%+ off is a gift, a line under 15% of the month’s middle order per piece is an add-on, the rest are products; orders with 2+ different products count. A card shows only when its factor moved this month. Nothing here says what caused a move: it shows what moved.${r.shopAov && r.shopAov[1] != null ? ' Shopify’s own report counts some orders (such as staff-typed ones) differently, so its figure can differ.' : ''}${r.capped && r.capped.length ? ' Some reads hit Shopify’s row limit, so lists may be short.' : ''} Read ${esc(A.dt(r.at))}.</p></details>`;
     return `${headline(r, c, stepper)}
       ${levers(r, c)}
@@ -315,9 +325,10 @@
     if (t.dataset.aovlv) { st.aovOpen = st.aovOpen === t.dataset.aovlv ? null : t.dataset.aovlv; A.render(); if (st.aovOpen) document.getElementById('aov-dp')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); return; }
     if (t.dataset.aovfull) { st.aovFull = t.dataset.aovfull; A.render(); return; }
     if (t.dataset.aovfullclose) { st.aovFull = null; A.render(); return; }
-    if (t.id === 'aov-retry') { delete (st.aov || {})[st.aovMonth || 'last']; A.render(); return; }
+    if (t.id === 'aov-retry') { delete (st.aov || {})[modeOf().key]; A.render(); return; }
     if (t.dataset.aovgo) { document.getElementById(`aov-${t.dataset.aovgo}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' }); return; }
-    st.aovMonth = t.dataset.aovm; A.render();
+    /* ◀ ▶ pick a whole month: the shared bar follows (as a custom range of that month) */
+    A.state.days = monthRange(t.dataset.aovm); st.aovOpen = null; A.render(); if (A.paintRange) A.paintRange();
   });
 
   document.addEventListener('keydown', (e) => { if (A && e.key === 'Escape' && S().aovFull) { S().aovFull = null; A.render(); } });

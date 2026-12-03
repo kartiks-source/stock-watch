@@ -169,7 +169,7 @@
       + (d.lastStock ? `<span>Last stock change: ${dt(d.lastStock)}</span>` : '')
       + (src.err ? `<span class="badge err">Sheet sync: ${esc(src.err)}</span>` : src.lastSync ? `<span>Sheet synced: ${dt(src.lastSync)}</span>` : '')
       + shopifyBadge() + appVersion(r.app);
-    $$('.range button').forEach((b) => b.classList.toggle('on', b.dataset.days === String(state.days) || (b.dataset.days === 'last' && isLast()) || (b.dataset.days === 'custom' && isCustom() && !(AGENCY && isLast()))));
+    paintRange();
     if ($('#rdates')) { const sp = periodDates(r); $('#rdates').textContent = sp; $('#rdates').title = `Every number on the page covers ${sp}, store time (${zone()}), today so far included: the same dates in Shopify give the same numbers`; }
     if (viewOnly()) { $('#tabs a[data-view="data"]').hidden = true; pill.removeAttribute('href'); }   // view-only: no Data page (SW-029)
   }
@@ -1081,11 +1081,34 @@
      (reorder), All products, Data. Overview and Stock-outs stay reachable by their links (#overview, #stockouts). */
   const VIEWS = { ...(window.SW_BRAND ? SW_BRAND.views : {}), ...(window.SW_AOV ? SW_AOV.views : {}), ...(window.SW_CUST ? SW_CUST.views : {}), ...(window.SW_LEAKS ? SW_LEAKS.views : {}), ...(AGENCY ? {} : { overview, reorder, stockouts }), products, data: dataView };   // 1.5.0: the brand owner's pages are off
   const HOME = window.SW_BRAND ? 'brand' : 'overview';
-  const NO_PERIOD = new Set(['brand', 'best', 'ads', 'aov', 'customers', 'leaks']);   // 4.15.0: AOV has its own month   // 12 months / now: the period buttons don't apply
+  /* 4.23.0: one period bar on every page. Products, Restock and AOV take every period; the brand report and Leaks count whole
+     months (This month, Last month); pages about today's stock or a buyer's whole year grey the bar and say why on hover. */
+  const PERIOD_RULES = {
+    brand: { ok: ['month', 'last'], why: 'The brand report counts whole months: use ◀ ▶ under it for other months, or 12 months.' },
+    leaks: { ok: ['month', 'last'], why: 'Leaks counts whole months: Shopify gives the last 60 days of orders.' },
+    best: { ok: [], why: 'Out now shows today’s stock.' },
+    ads: { ok: [], why: 'Push / pause uses today’s stock and the last 30 days of sales.' },
+    customers: { ok: [], why: 'Customers follows each new buyer for up to a year, so it always uses 15 months.' },
+    data: { ok: [], why: 'Data & settings covers everything read.' },
+  };
+  function paintRange() {
+    const rule = PERIOD_RULES[state.view], bm = state.brandMonth || (defaultDays() === 'month' ? todayKey().slice(0, 7) : lastMonth().slice(0, 7));
+    $$('.range button').forEach((b) => {
+      if (b.dataset.t0 == null) b.dataset.t0 = b.title || '';
+      const k = b.dataset.days, off = !!rule && !rule.ok.includes(k);
+      b.disabled = off; b.title = off ? rule.why : b.dataset.t0;
+      let on = k === String(state.days) || (k === 'last' && isLast()) || (k === 'custom' && isCustom() && !(AGENCY && isLast()));
+      if (state.view === 'brand') on = (k === 'month' && bm === todayKey().slice(0, 7)) || (k === 'last' && bm === lastMonth().slice(0, 7));
+      b.classList.toggle('on', on && !off);
+    });
+    if ($('#rdates')) $('#rdates').hidden = !!rule || state.view === 'aov';
+  }
   function render() {
     if (!state.report) return;
     if (state.view === 'data' && viewOnly()) { state.view = HOME; history.replaceState(null, '', `#${HOME}`); }
-    document.body.classList.toggle('no-period', NO_PERIOD.has(state.view));
+    paintRange();
+    /* 4.23.0: on a phone the brand report's own month bar sticks to the top; the period bar scrolls away there */
+    document.body.classList.toggle('own-bar', state.view === 'brand');
     $$('#tabs a').forEach((a) => a.classList.toggle('on', a.dataset.view === state.view));
     $('#view').classList.toggle('calm', !render._animate); render._animate = false;   // bars animate when a page opens, not on every filter or keystroke
     if (window.SW_BRAND) SW_BRAND.paintScope(state.view === 'data' || state.view === 'aov' || state.view === 'customers' || state.view === 'leaks');   // 4.15.0: AOV is the whole shop
@@ -1175,7 +1198,13 @@
       box.hidden = !box.hidden; $('#cd-from').value = a; $('#cd-to').value = b; $('#cd-from').max = today; $('#cd-to').max = today; if (!box.hidden) $('#cd-from').focus(); return;
     }
     if (t.id === 'cd-go') { const a = $('#cd-from').value, b = $('#cd-to').value; if (!a || !b) { toast('Pick both dates'); return; } const [x, y] = a <= b ? [a, b] : [b, a]; if ((Date.parse(y) - Date.parse(x)) / 864e5 > 89) toast('Up to 90 days: showing the last 90 days to the end date'); state.days = `${x}..${y}`; $('#custom-dates').hidden = true; await load(); return; }
-    if (t.matches('.range button')) { state.days = t.dataset.days === 'month' ? 'month' : t.dataset.days === 'last' ? lastMonth() : +t.dataset.days; $('#custom-dates').hidden = true; await load(); return; }
+    if (t.matches('.range button')) {
+      if (t.disabled) return;
+      state.days = t.dataset.days === 'month' ? 'month' : t.dataset.days === 'last' ? lastMonth() : +t.dataset.days; $('#custom-dates').hidden = true;
+      /* 4.23.0: the brand report follows This month / Last month */
+      if (t.dataset.days === 'month') state.brandMonth = todayKey().slice(0, 7); else if (t.dataset.days === 'last') state.brandMonth = lastMonth().slice(0, 7);
+      state.aovOpen = null; await load(); return;
+    }
     if (t.dataset.go) { const v = t.dataset.go; state.filter[v] = t.dataset.filter; if (location.hash === `#${v}`) { state.limit[v] = 0; render(); } else location.hash = v; return; }   // same page (the §4c line under a headline): no hashchange, so render here
     if (t.dataset.more) { const id = t.dataset.more; state.limit[id] = t.dataset.all ? 1e9 : (state.limit[id] || PAGE) + PAGE; render(); return; }
     if (t.dataset.filterReorder) { state.filter.reorder = t.dataset.filterReorder; state.limit.reorder = 0; render(); return; }
@@ -1346,7 +1375,7 @@
   /* 4.2.0: the agency's period buttons: This month · Last month · 30 days · 90 days · Custom (the owner's pages keep 7 / 14 / 30 / 60) */
   if (AGENCY && $('.top .range')) $('.top .range').innerHTML = '<button data-days="month" title="From the 1st of this month (store time)"><span class="wide-only">This </span>month</button><button data-days="last" title="The whole of last month (store time)">Last<span class="wide-only"> month</span></button><button data-days="30" aria-label="30 days">30<span class="wide-only"> days</span><span class="ph-d">d</span></button><button data-days="90" aria-label="90 days">90<span class="wide-only"> days</span><span class="ph-d">d</span></button><button data-days="custom" title="Pick your own dates, up to 90 days">Custom</button>';
   window.SW_BRAND?.init({ state, api, esc, inr, table, nameCell, saveCsv, copy, toast, render, reload: () => reloadReport({ keepBrand: true }).catch((e) => toast(e.message)), status, dateShort, dt, viewOnly, rate });   // 1.4.0 (brand.js)
-  window.SW_AOV?.init({ state, api, esc, render, dt });   // 4.15.0 (aov.js)
+  window.SW_AOV?.init({ state, api, esc, render, dt, paintRange });   // 4.15.0 (aov.js); 4.23.0: paintRange
   window.SW_CUST?.init({ state, api, esc, render, dt });   // 4.19.0 (customers.js)
   window.SW_LEAKS?.init({ state, api, esc, render, dt });   // 4.20.0 (leaks.js)
   window.SW_MONEY?.init({ state, api, toast, money, esc, inr, storeUrl, copy, viewOnly, dateShort, render, reload: reloadReport });   // Sprint 3 A-money (money.js)

@@ -50,7 +50,10 @@ test('1440: the Brand report is home, month first: bar, headline, three tiles, t
   assert.match(await pg.textContent('#tile-missed .tv'), /^₹[\d.,]+( lakh| Cr|k)?$/);
   assert.ok((await pg.textContent('.brand-h h1')).startsWith(`${cur.best.out} of ${cur.listN} best sellers`), 'X of Y = the API');
   assert.equal(await pg.textContent('#how-sure > summary'), 'How sure are we?');
-  assert.ok(await pg.isHidden('.top .range'), 'the period buttons step aside');
+  /* 4.23.0: one period bar on every page; the brand report takes This month and Last month, the rest grey with a reason */
+  assert.ok(await pg.isVisible('.top .range'), 'the period bar is on every page');
+  assert.deepEqual(await pg.$$eval('.top .range button', (b) => b.filter((x) => !x.disabled).map((x) => x.dataset.days)), ['month', 'last']);
+  assert.match(await pg.getAttribute('.top .range button[data-days="30"]', 'title'), /whole months/);
   const tl = await pg.$$eval('.tiles3 .tl', (e) => e.map((x) => x.textContent));
   assert.deepEqual(tl, ['Missed', 'Net sales'], '4.12.0: the answer first, nothing said twice');
   const rv = (s) => { const t = s.replace(/[₹,\s]/g, ''); const m = t.match(/^([\d.]+)(lakh|Cr|k)?$/); return m ? +m[1] * ({ lakh: 1e5, Cr: 1e7, k: 1e3 }[m[2]] || 1) : NaN; };

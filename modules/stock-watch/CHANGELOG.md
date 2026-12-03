@@ -3,6 +3,14 @@
 User-facing changes, newest first. Semver: minor when a number's rule changes or a feature lands, patch for fixes. The version in `package.json` matches the top heading. Versions before 0.9.0 were reconstructed from `docs/DEVLOG.md` on 20 Nov 2026 (no tags existed); dates are the DEVLOG dates. Per DEVLOG, nothing from 0.6.0 on has been deployed yet. Since 1.0.0-rc.1, `/health`, `/status` and the page footer show the version and the build's commit (SW-056); `test/docs.test.js` checks the top heading matches `package.json`.
 
 
+## 4.23.0 · 2026-12-03 · One period bar on every page
+
+- The period bar (This month · Last month · 30 days · 90 days · Custom) now sits on every page.
+  - All products and Restock list: every period, as before.
+  - AOV: every period. A whole month is compared with the month before; any other period with the same number of days just before it (This month = 1st to yesterday against the same days last month; 30 days against the 30 before). ◀ ▶ still steps whole months, and the bar follows.
+  - Brand report and Leaks: This month and Last month (they count whole months); Leaks puts the chosen month in front.
+  - Out now, Ads, Customers and Data: the bar is greyed, and hovering says why (today’s stock; a buyer’s whole year; everything read).
+
 ## 4.22.0 · 2026-12-03 · AOV: the year first, every factor as a card that opens its own detail
 
 - The AOV page opens on the month's average order and a 13-month line, with the same month a year earlier dashed and each month's usual swing shaded (staff-typed and junk orders left out), plus "Against Nov ’25: …".

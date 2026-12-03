@@ -227,6 +227,36 @@ function ladder(wa, wb) {
 }
 
 /** Both months for one store. q = shopify.gql. Never throws. */
+/**
+ * 4.23.0 (§40): any period against the same number of days just before it, for the shared period bar.
+ *   'month'          the 1st of this month to yesterday, against the same days of last month
+ *   N (days)         the last N days to yesterday, against the N days before
+ *   'YYYY-MM-DD..YYYY-MM-DD'  those days (to yesterday at most), against the same number of days before
+ * Returns { a, b } windows with labels, or null when the period has no whole day yet.
+ */
+const DAYMS = 864e5, MON3 = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const kp = (k, n) => new Date(Date.parse(`${k}T00:00:00Z`) + n * DAYMS).toISOString().slice(0, 10);
+const span = (a, b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / DAYMS) + 1;
+const dlab = (k) => `${+k.slice(8, 10)} ${MON3[+k.slice(5, 7) - 1]}`;
+const rlab = (a, b) => (a === b ? dlab(a) : a.slice(0, 7) === b.slice(0, 7) ? `${+a.slice(8, 10)}–${dlab(b)}` : `${dlab(a)}–${dlab(b)}`);
+function windowsOf(p, yday) {
+  let from, to;
+  if (p === 'month') { from = `${yday.slice(0, 7)}-01`; to = yday; if (from > yday) return null;
+    const d = new Date(Date.parse(`${from}T00:00:00Z`)); d.setUTCMonth(d.getUTCMonth() - 1); const pf = d.toISOString().slice(0, 10), pl = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).toISOString().slice(0, 10);
+    const pt = kp(pf, span(from, to) - 1) > pl ? pl : kp(pf, span(from, to) - 1);
+    return { a: { key: pf, from: pf, to: pt, label: rlab(pf, pt) }, b: { key: from, from, to, label: rlab(from, to) } }; }
+  if (/^\d+$/.test(String(p))) { const n = Math.min(366, Math.max(1, +p)); to = yday; from = kp(yday, -(n - 1)); }
+  else { const m = String(p).match(/^(\d{4}-\d{2}-\d{2})\.\.(\d{4}-\d{2}-\d{2})$/); if (!m) return null; from = m[1] < m[2] ? m[1] : m[2]; to = m[1] < m[2] ? m[2] : m[1]; if (to > yday) to = yday; if (from > to) return null; }
+  const n = span(from, to), at = kp(from, -1), af = kp(from, -n);
+  return { a: { key: af, from: af, to: at, label: rlab(af, at) }, b: { key: from, from, to, label: rlab(from, to) } };
+}
+async function compareWindows(q, a, b) {
+  try {
+    const wa = await fetchWindow(q, a), wb = await fetchWindow(q, b);
+    return { ...ladder(wa, wb), from: [a.from, b.from], to: [a.to, b.to], labels: [a.label, b.label] };
+  } catch (e) { return { ok: false, error: String(e.message || e).slice(0, 300) }; }
+}
+
 async function compare(q, month) {
   try {
     const { a, b } = monthsOf(month);
@@ -282,4 +312,4 @@ function stockOut(products, months, { from = null, sizes = null, brandSeen = 1 }
 let side = null;
 const file = () => side || (side = require('./sidefile').sideFile('aov.json'));
 
-module.exports = { VERSION, stockOut, file, groupShift, bucketsOf, monthsOf, lastClosed, QL, Q, GIFT, NOISE_SE, TOP, rowsOf, sideOf, splitBy, ladder, fetchWindow, compare };
+module.exports = { windowsOf, compareWindows, VERSION, stockOut, file, groupShift, bucketsOf, monthsOf, lastClosed, QL, Q, GIFT, NOISE_SE, TOP, rowsOf, sideOf, splitBy, ladder, fetchWindow, compare };

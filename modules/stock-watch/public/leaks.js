@@ -75,7 +75,8 @@
       const ev = bad.slice().sort((a, b) => b.lost - a.lost).slice(0, 4).map((b) => [`${dLabel(b.day)}: ${inr.format(b.paid)} paid${b.base != null ? `, usually ${inr.format(Math.round(b.base))}` : ''}`, rs(b.lost)]);
       cards.push({ key: 'checkout', name: 'Checkout failing on some days', v: [k.months[pm].lost, k.months[cm].lost], what, ev, chart: true, fix: 'On a bad day, check the payment gateway, the COD option and the delivery date shown at checkout, that same day.', open: 'See every day' });
     } else if (k.native === false) cannot.push('Checkout drop-offs: this brand’s checkout runs on an outside app (Shiprocket, Fastrr or GoKwik), so Shopify can’t see it. Check that app’s abandoned-checkout report.');
-    cards.sort((a, b) => (b.v[0] || 0) - (a.v[0] || 0));
+    const pick = A.state.days === 'month' && !r.curDone ? 1 : 0;
+    cards.sort((a, b) => (b.v[pick] || 0) - (a.v[pick] || 0));
     return { cards, cannot };
   }
 
@@ -119,13 +120,15 @@
     const [pm, cm] = r.months, { cards, cannot } = cardsOf(r), k = r.checkout || {};
     const pLab = r.whole === false && r.from ? `${mName(pm)} (from ${dLabel(r.from)})` : mName(pm), cLab = r.curDone ? mName(cm) : `${mName(cm)} so far`;
     const total = cards.reduce((t, x) => t + (x.v[0] || 0), 0), totalCur = cards.reduce((t, x) => t + (x.v[1] || 0), 0);
+    /* 4.23.0: the shared bar picks the month in front: This month → this month so far; otherwise last month */
+    const sel = A.state.days === 'month' && !r.curDone ? 1 : 0, labs = [pLab, cLab];
     const yb = k.yesterday || null;
     const alarm = yb ? `<section class="panel lk-alarm" role="alert"><b>Checkout failed yesterday.</b> ${inr.format(yb.paid)} paid orders${yb.base != null ? ` against a usual ${inr.format(Math.round(yb.base))}` : ''} (${inr.format(yb.checkouts)} shoppers reached checkout): about ${rs(yb.lost)} lost. Check the payment gateway, the COD option and the delivery date at checkout today.</section>` : '';
     const open = cards.some((c) => c.key === st.leaksOpen && c.open) ? st.leaksOpen : null;
     const card = (x) => `<article class="panel lk-c${open === x.key ? ' lk-on' : ''}" id="lk-${x.key}">
         <h2 class="lk-cn">${esc(x.name)}</h2>
-        <div class="lk-cv"><b>${x.v[0] ? rs(x.v[0]) : '₹0'}</b><span>${esc(pLab)}</span></div>
-        <p class="lk-cs">${esc(cLab)}: ${x.v[1] ? rs(x.v[1]) : '₹0'}</p>
+        <div class="lk-cv"><b>${x.v[sel] ? rs(x.v[sel]) : '₹0'}</b><span>${esc(labs[sel])}</span></div>
+        <p class="lk-cs">${esc(labs[1 - sel])}: ${x.v[1 - sel] ? rs(x.v[1 - sel]) : '₹0'}</p>
         <p class="lk-cw">${x.what}</p>
         ${x.chart ? paidChart(k, 320, 64) : ''}
         ${x.ev.length ? `<ul class="lk-ev">${x.ev.map(([a, b]) => `<li><span>${a}</span><b>${b}</b></li>`).join('')}</ul>` : ''}
@@ -136,8 +139,8 @@
     const how = `<details class="how" id="lk-how"><summary>How it’s counted</summary><p class="muted small">Cancelled: orders placed in the month and cancelled since, at their value before GST and shipping, minus any the same customer placed again within 3 days (a changed order, not a lost one); cancelled for no stock are left to the stock-out card; orders the brand marked fraud or staff are left out. Checkout: a bad day has 20+ shoppers reaching checkout, a paid share at least 10 points under the store’s normal (the median of the 60 days before), under a 1% chance of being that low by luck, and paid orders at most 80% of the usual count; lost = the fewer of (checkouts × normal share) and the usual count, minus paid, × net sales per order. Stock-outs: the brand report’s missed sales of best sellers. Sales, not profit. Not counted as leaks: shoppers who leave checkout on normal days (most do), discounts (margin isn’t in Shopify) and traffic sources (ad spend isn’t either). Read ${esc(A.dt(r.readAt || Date.now()))}.</p></details>`;
     return `${alarm}
       <section class="panel lk-hero"><p class="lk-eye">Money lost that could have been kept</p>
-        <h1 class="lk-big"><b>${rs(total)}</b> in ${esc(pLab)}</h1>
-        <p class="lk-say">${rs(totalCur)} ${r.curDone ? 'in' : 'so far in'} ${mName(cm)}. Cancellations on recent orders can still come in, so these may rise.</p></section>
+        <h1 class="lk-big"><b>${rs(sel ? totalCur : total)}</b> ${sel ? 'so far in' : 'in'} ${esc(sel ? mName(cm) : pLab)}</h1>
+        <p class="lk-say">${sel ? `${rs(total)} in ${esc(pLab)}` : `${rs(totalCur)} ${r.curDone ? 'in' : 'so far in'} ${mName(cm)}`}. Cancellations on recent orders can still come in, so these may rise.</p></section>
       <div class="lk-grid lk-n${cards.length}">${cards.map(card).join('')}</div>
       ${det ? `<section class="panel lk-det" id="lk-det"><h2 class="lk-cn">${esc(cards.find((c) => c.key === open).name)}</h2>${det}</section>` : ''}
       ${cannot.length ? `<div class="lk-cannot">${cannot.map((c) => `<p class="muted small">${c}</p>`).join('')}</div>` : ''}

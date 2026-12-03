@@ -1107,6 +1107,7 @@ body.no-period .top .range, body.no-period .top .rlabel, body.no-period .top .rd
   body:not(.no-period) .top { min-height: 48px; padding-right: 64px; }
   body:not(.no-period) .top .sync-pill { top: 2px; right: 10px; }
   body:not(.no-period) .storebar:not([hidden]) { padding-right: 0; }
+  body.own-bar .top { position: relative; }
   .storebar .store-m { min-height: 44px; }
   .plan { margin: 0; } .rdates { white-space: nowrap; width: auto; margin: 0 0 0 2px; }
   .rail a .rs, .rail a > span { white-space: nowrap; }

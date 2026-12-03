@@ -29,6 +29,7 @@ const customers = require('./src/customers');   // 4.19.0 (§42): do new buyers 
 const custRuns = new Map();   // store|day → the running read
 const aovtrend = require('./src/aovtrend');   /* 4.22.0 (§40): AOV's 13 months */
 const trendRuns = new Map();
+const aovPeriodCache = new Map();
 const leaks = require('./src/leaks');   /* 4.20.0 (§43): where ₹ leaks */
 const leakRuns = new Map();
 const alert = require('./src/alert');
@@ -804,6 +805,21 @@ async function storeApi(req, res, url, role, id) {
     if (!trendRuns.has(k)) trendRuns.set(k, aovtrend.get(shopify.gql, { last, write: !readOnly() }).finally(() => setTimeout(() => trendRuns.delete(k), 60e3)));
     const r = await Promise.race([trendRuns.get(k), new Promise((ok) => setTimeout(() => ok(null), 20000))]);
     return send(res, 200, r || { running: true });
+  }
+  if (p === '/api/aov' && req.method === 'GET' && url.searchParams.get('period')) {
+    /* 4.23.0 (§40): the shared period bar: any period against the same number of days just before it */
+    const last = aov.lastClosed(dayOf(Date.now())), per = String(url.searchParams.get('period')).slice(0, 40), yday = dayOf(Date.now() - 864e5), w = aov.windowsOf(per, yday);
+    if (!w) return send(res, 200, { ok: true, last, month: null, period: per, aov: { ok: false, reason: 'no-days' } });
+    if (aov._fixture && aov._fixture[here.id]) return send(res, 200, { ok: true, last, month: null, period: per, aov: { ...aov._fixture[here.id], labels: [w.a.label, w.b.label], at: Date.now() } });
+    if (d.source !== 'live' || !keys.status().source) return send(res, 200, { ok: true, last, month: null, period: per, aov: { ok: false, reason: 'no-shopify' } });
+    const ck = `${here.id}|${per}|${yday}`, hit = aovPeriodCache.get(ck);
+    let r = hit && Date.now() - hit.at < 6 * 3600e3 ? hit.r : null;
+    if (!r) { r = { ...(await aov.compareWindows(shopify.gql, w.a, w.b)), at: Date.now() }; if (r.ok) { aovPeriodCache.set(ck, { at: Date.now(), r }); if (aovPeriodCache.size > 60) aovPeriodCache.delete(aovPeriodCache.keys().next().value); } }
+    try {
+      const pics = new Map(); for (const v of (brandPayload() || {}).products || []) { const k = v && v.productId != null ? String(v.productId) : null; if (k && v.image && !pics.has(k)) pics.set(k, v.image); }
+      if (r.ok && pics.size) r = { ...r, rows: r.rows.map((x) => (x.pid && pics.has(x.pid) && !x.image ? { ...x, image: pics.get(x.pid) } : x)) };
+    } catch { /* photos are a nicety */ }
+    return send(res, 200, { ok: true, last, month: null, period: per, aov: r });
   }
   if (p === '/api/aov' && req.method === 'GET') {
     const last = aov.lastClosed(dayOf(Date.now())), m = url.searchParams.get('month') || last;
