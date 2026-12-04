@@ -127,7 +127,7 @@
     const open = cards.some((c) => c.key === st.leaksOpen && c.open) ? st.leaksOpen : null;
     const card = (x) => `<article class="panel lk-c${open === x.key ? ' lk-on' : ''}" id="lk-${x.key}">
         <h2 class="lk-cn">${esc(x.name)}</h2>
-        <div class="lk-cv"><b>${x.v[sel] ? rs(x.v[sel]) : '₹0'}</b><span>${esc(labs[sel])}</span></div>
+        <div class="lk-cv"><b class="${x.v[sel] ? '' : 'lk-zero'}">${x.v[sel] ? rs(x.v[sel]) : '₹0'}</b><span>${esc(labs[sel])}</span></div>
         <p class="lk-cs">${esc(labs[1 - sel])}: ${x.v[1 - sel] ? rs(x.v[1 - sel]) : '₹0'}</p>
         <p class="lk-cw">${x.what}</p>
         ${x.chart ? paidChart(k, 320, 64) : ''}

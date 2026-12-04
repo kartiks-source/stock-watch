@@ -21,8 +21,9 @@
   --amber-soft: #FDF1E2;
   --plum: #6C47FF;
   --plum-soft: #EFEBFF;
-  --ok: #0B7A71;   /* AA 4.65:1 on --ok-soft (final r2 UI-2; was #0E9B90, 3.07:1) */
-  --ok-soft: #E3F6F4;
+  --ok: #157A3F;   /* 4.24.0: one green for "good" everywhere (was teal #0B7A71); AA 4.7:1 on --ok-soft */
+  --ok-soft: #E7F5EC;
+  --good: #157A3F; --good-soft: #E7F5EC;   /* 4.24.0: green = better or a problem gone; red (--lost) = money lost or worse; grey = no real change */
   --sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
   --r: 12px;
@@ -239,7 +240,7 @@ td:first-child b, td.name { color: var(--brand); font-weight: 500; }
 @keyframes sbIn { from { transform: scaleY(0); } to { transform: scaleY(1); } }
 @media (prefers-reduced-motion: reduce) { .spark .sb { animation: none; } }
 .tr { display: inline-block; min-width: 54px; font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.tr.up { color: #15803D; } .tr.down { color: var(--lost); } .tr.flat { color: var(--soft); } .tr.low { color: var(--faint); } .tr.new { color: var(--brand); }
+.tr.up { color: var(--good); } .tr.down { color: var(--lost); } .tr.flat { color: var(--soft); } .tr.low { color: var(--faint); } .tr.new { color: var(--brand); }
 .tile b small { font-size: 13px; color: var(--faint); font-weight: 500; }
 
 /* assumptions bar: change a number, everything updates */
@@ -464,7 +465,7 @@ table.fixed td:first-child { max-width: none; }
 .mv-row .name { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--brand); }
 .mv-row .tr { min-width: 50px; text-align: right; }
 .mv-v { text-align: right; white-space: nowrap; font-weight: 600; font-variant-numeric: tabular-nums; }
-.mv-v.up { color: #15803D; } .mv-v.down { color: var(--lost); }
+.mv-v.up { color: var(--good); } .mv-v.down { color: var(--lost); }
 /* drawer: the 8 weekly numbers under the spark */
 .wk { width: 320px; max-width: 100%; }
 .wk .spark { width: 100%; height: auto; }
@@ -1418,7 +1419,7 @@ details.fixes-d { margin: 8px 0 0; } details.fixes-d > summary { min-height: 40p
 .aov-say { margin: 2px 0 0; font-size: 16px; line-height: 1.45; color: var(--ink); font-weight: 600; max-width: 52ch; }
 .aov-say.is-neg { color: var(--lost); }
 .aov-sales { margin: 0; font-size: 14.5px; line-height: 1.5; color: var(--ink-2); max-width: 60ch; }
-.aov-sales.is-good { font-weight: 600; color: var(--ink); }
+.aov-sales.is-good { font-weight: 600; color: var(--good); } .aov-sales.is-bad { font-weight: 600; color: var(--lost); } .aov-say.is-good { color: var(--good); }
 .aov-go { display: inline-flex; align-items: center; min-height: 32px; font-weight: 600; color: var(--brand); }
 .aov-note { margin: 2px 0 0; font-size: 13.5px; line-height: 1.5; color: var(--ink-2); padding-left: 10px; border-left: 3px solid var(--line-2); max-width: 60ch; }
 .az { margin: 0; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
@@ -1605,3 +1606,9 @@ button.aov-l:hover { border-color: var(--line-2); } button.aov-l.on { border-col
 .aov-fh { position: sticky; top: 0; background: var(--bg); display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 16px 0; border-bottom: 1px solid var(--line); max-width: 1200px; margin: 0 auto; }
 .aov-fh h3 { margin: 2px 0 0; font-size: 19px; } .aov-fb { max-width: 1200px; margin: 16px auto 0; }
 @media (max-width: 640px) { .aov-dh { flex-direction: column; } .aov-dt { font-size: 12.5px; } }
+
+/* 4.24.0: one colour rule across pages — green = better or a problem gone, red = money lost or worse, grey = within the usual swing */
+.aov-l > b.gain, .ap-v.gain, .aov-dt b.gain, #aov-products .gain { color: var(--good); }
+.w-gain { background: var(--good); }
+.lk-cv b.lk-zero, .lk-cs .lk-zero { color: var(--good); }
+.cu-chip { color: var(--good); } .cu-chip.cu-once { color: var(--lost); }

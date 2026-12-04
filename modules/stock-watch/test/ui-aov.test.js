@@ -178,3 +178,17 @@ test('4.23.0: the shared period bar drives AOV (any period against the same days
     assert.match(await page.getAttribute('.top .range button[data-days="month"]', 'title'), /today’s stock/);
   } finally { AOV._fixture = null; await page.close(); }
 });
+
+test('4.24.0 colours: on a real rise, what raised AOV is green and nothing is red for helping; a calm month has neither', opts, async () => {
+  save(UP);
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  try {
+    await page.goto(`${base}/?store=sammsara-demo#aov`); await page.waitForSelector('#aov-levers', { state: 'attached' });
+    const g = await page.$$eval('.aov-l > b.gain, .ap-v.gain', (e) => e.map((x) => x.textContent));
+    assert.ok(g.length && g.every((t) => t.startsWith('+')), `green only for rises: ${g}`);
+    const red = await page.$$eval('.aov-l > b.neg, .ap-v.neg', (e) => e.map((x) => x.textContent));
+    assert.ok(red.every((t) => t.startsWith('−')), `red only for falls: ${red}`);
+    save(FLAT); await page.reload(); await page.waitForSelector('#aov-levers', { state: 'attached' });
+    assert.equal(await page.$$eval('#view .gain, #view .neg, #view .is-good.aov-say, #view .is-neg', (e) => e.length), 0, 'a month inside the swing stays grey');
+  } finally { await page.close(); }
+});
